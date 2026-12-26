@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../src/state/workspace.ts';
-import { rebaseLinks } from '../src/state/links.ts';
+import { backlinks, rebaseLinks } from '../src/state/links.ts';
 
 function workspace() {
   const node = (id, name, parentId, rest) => [id, { id, name, parentId, createdAt: 1, updatedAt: 1, ...rest }];
@@ -46,7 +46,7 @@ test('Moving notes and folders updates the tree, links, images and relative path
   assert.match(text(store, 'index'), /\[\[Home\/Plan 2\]\]/);
   assert.equal(text(store, 'plan'), '![p](../attachments/a.png) [d](../Work/Sub/Deep.md)');
   store.move('sub', null);
-  assert.equal(text(store, 'deep'), '![x](../attachments/b.png) [up](../Work/Plan.md)');
+  assert.equal(text(store, 'deep'), '![x](../attachments/b.png) [up](../Home/Plan%202.md)', 'links follow notes that moved earlier');
   store.move('home', 'sub');
   store.move('sub', 'home');
   assert.equal(store.workspace.nodes.sub.parentId, null, 'a folder cannot move into itself');
@@ -55,5 +55,29 @@ test('Moving notes and folders updates the tree, links, images and relative path
 test('Relative links are rebased without touching addresses, anchors, code or files moved along', () => {
   assert.equal(rebaseLinks('[a](https://x.y) [b](#top) [c](/abs) `[d](e.md)` ![f](<my file.png>)', [], ['A']), '[a](https://x.y) [b](#top) [c](/abs) `[d](e.md)` ![f](<../my file.png>)');
   assert.equal(rebaseLinks('[a](b.md#h) [out](../../x.md)', ['One two'], []), '[a](One%20two/b.md#h) [out](../../x.md)');
-  assert.equal(rebaseLinks('[in](Sub/b.md) ![pic](p.png) [out](../c.md)', ['A'], ['B', 'A'], ['A']), '[in](Sub/b.md) ![pic](../../A/p.png) [out](../../c.md)');
+  assert.equal(rebaseLinks('[in](Sub/b.md) ![pic](p.png) [out](../c.md)', ['A'], ['B', 'A'], path => path.join('/') === 'A/Sub/b.md' ? ['B', ...path] : undefined), '[in](Sub/b.md) ![pic](../../A/p.png) [out](../../c.md)');
+});
+
+test('File links in other notes follow renamed and moved notes, and files left behind stay reachable', () => {
+  const store = workspace();
+  const index = '[a](Work/Plan.md#Part) [b](<work/plan.md> "t") [c](Work/Missing.md) `[d](Work/Plan.md)` ![i](attachments/a.png)';
+  store.workspace.nodes.index.markdown = index; store.workspace.nodes.plan.markdown = '![near](p.png) [d](Sub/Deep.md)';
+  store.rename('plan', 'My plan: v2');
+  assert.equal(text(store, 'index'), index.replace('Work/Plan.md#Part', 'Work/My%20plan_%20v2.md#Part').replace('<work/plan.md>', '<Work/My plan_ v2.md>'));
+  store.rename('work', 'Office');
+  assert.match(text(store, 'index'), /^\[a\]\(Office\/My%20plan_%20v2\.md#Part\) .*\[c\]\(Work\/Missing\.md\)/);
+  assert.equal(text(store, 'plan'), '![near](../Work/p.png) [d](Sub/Deep.md)', 'only notes move with a folder');
+  const before = text(store, 'index');
+  store.rename('work', 'office');
+  assert.equal(text(store, 'index'), before, 'a case-only change keeps links that still work');
+  store.move('index', 'home');
+  assert.match(text(store, 'index'), /^\[a\]\(\.\.\/office\/My%20plan_%20v2\.md#Part\)/);
+});
+
+test('Backlinks list the notes whose links open the note, not links in code', () => {
+  const store = workspace(), nodes = store.workspace.nodes;
+  nodes.plan.markdown = '| a | [[Deep\\|cell]] |'; nodes.plan2.markdown = '`[[Deep]]`\n```\n[[Deep]]\n```'; nodes.index.markdown = 'x\n- [ ] see [[Work/Sub/Deep#Part|that]] now';
+  assert.deepEqual(backlinks(nodes, 'deep'), [{ id: 'index', name: 'Index', context: 'see that now' }, { id: 'plan', name: 'Plan', context: '| a | cell |' }]);
+  nodes.index.markdown = '[[Home/Plan]]';
+  assert.deepEqual(backlinks(nodes, 'plan'), []); assert.equal(backlinks(nodes, 'plan2').length, 1);
 });

@@ -87,11 +87,7 @@ object WorkspaceOps {
             is Note -> node.copy(name = name, parentId = parentId, updatedAt = now)
             is Folder -> node.copy(name = name, parentId = parentId, updatedAt = now)
         }
-        val moved = if (node is Folder) folderPath(workspace.nodes, id) + node.name else null
-        val linked = relink(workspace.nodes, nodes).mapValues { (key, value) ->
-            if (value !is Note || key !in inside) value
-            else value.copy(markdown = rebaseLinks(value.markdown, folderPath(workspace.nodes, key), folderPath(nodes, key), moved))
-        }
+        val linked = relink(workspace.nodes, nodes)
         val opened = generateSequence(parentId) { linked[it]?.parentId }.toSet()
         val roots = workspace.rootIds - id
         return workspace.copy(

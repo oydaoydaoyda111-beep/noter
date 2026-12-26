@@ -103,10 +103,24 @@ private fun rewriteLines(markdown: String, replace: (String) -> String): String 
     }
 }
 
+/** A note's folders and name as they are on disk. shortcut: ignores the "(2)" added when two names give the same file; use the manifest paths if that matters. */
+private fun filePath(nodes: Map<String, Node>, id: String): List<String> = notePath(nodes, id).split('/').map { name ->
+    name.map { if (it.isISOControl() || it in "<>:\"|?*\\") '_' else it }.joinToString("").trim().trimEnd('.', ' ')
+}
+
 /** [after] with the links updated that reached a note in [before] and would no longer reach it after a rename or move. */
 fun relink(before: Map<String, Node>, after: Map<String, Node>): Map<String, Node> {
     val old = NoteResolver(before)
     val new = NoteResolver(after)
+    val files = before.values.filterIsInstance<Note>().associate { it.id to filePath(before, it.id) }
+    val ids = files.entries.associate { (id, path) -> path.joinToString("/").lowercase() to id }
+    fun locate(path: List<String>): List<String>? {
+        val file = path.joinToString("/")
+        if (!file.endsWith(".md", ignoreCase = true)) return null
+        val id = ids[file.dropLast(3).lowercase()]?.takeIf { it in after } ?: return null
+        val next = filePath(after, id)
+        return next.dropLast(1) + (next.last() + file.takeLast(3))
+    }
     val counts = after.values.filterIsInstance<Note>().groupingBy { it.name.lowercase() }.eachCount()
     val targets = HashMap<String, String>()
     fun updated(target: String): String = targets.getOrPut(target) {
@@ -120,14 +134,17 @@ fun relink(before: Map<String, Node>, after: Map<String, Node>): Map<String, Nod
     }
     val time = System.currentTimeMillis()
     return after.mapValues { (_, node) ->
-        if (node !is Note || "[[" !in node.markdown) return@mapValues node
-        val markdown = rewriteLines(node.markdown) { line ->
+        if (node !is Note) return@mapValues node
+        var markdown = node.markdown
+        if ("[[" in markdown) markdown = rewriteLines(markdown) { line ->
             WIKI_LINK.replace(line) { match ->
                 val (_, target, heading, label) = match.destructured
                 val next = if (target.isEmpty()) target else updated(target)
                 if (next == target) match.value else "[[$next$heading$label]]"
             }
         }
+        val from = files[node.id]
+        if (from != null && "](" in markdown) markdown = rebaseLinks(markdown, from.dropLast(1), filePath(after, node.id).dropLast(1), ::locate)
         if (markdown == node.markdown) node else node.copy(markdown = markdown, updatedAt = time)
     }
 }
@@ -146,22 +163,29 @@ private fun decodeSegment(segment: String): String = try {
 }
 
 /**
- * Keeps relative links and images working after a note moves from folder [from] to folder [to].
- * Links to notes inside [moved], the folder that moved together with the note, stay as they are; other files do not move.
+ * Keeps relative links and images working when a note's folder changes from [from] to [to], or a linked note moves.
+ * [locate] gives the new path of a linked note; every other file stays where it is.
  */
-fun rebaseLinks(markdown: String, from: List<String>, to: List<String>, moved: List<String>? = null): String = rewriteLines(markdown) { line ->
+fun rebaseLinks(markdown: String, from: List<String>, to: List<String>, locate: (List<String>) -> List<String>? = { null }): String = rewriteLines(markdown) { line ->
     RELATIVE_LINK.replace(line) replace@{ match ->
         val (_, start, destination) = match.destructured
         val angled = destination.startsWith('<')
         val url = if (angled) destination.drop(1).dropLast(1) else destination
         if (start.isEmpty() || FIXED_ADDRESS.containsMatchIn(url)) return@replace match.value
         val path = url.takeWhile { it != '?' && it != '#' }
-        val target = from.map { if (angled) it else encodeSegment(it) }.toMutableList()
-        for (segment in path.split('/')) {
-            if (segment == "..") { if (target.isEmpty()) return@replace match.value; target.removeAt(target.lastIndex) } else if (segment != ".") target += segment
+        fun encode(name: String) = if (angled) name else encodeSegment(name)
+        fun resolve(folder: List<String>): List<String>? {
+            val target = folder.map(::encode).toMutableList()
+            for (segment in path.split('/')) {
+                if (segment == "..") { if (target.isEmpty()) return null; target.removeAt(target.lastIndex) } else if (segment != ".") target += segment
+            }
+            return target
         }
+        fun key(names: List<String>) = names.joinToString("/") { decodeSegment(it) }.lowercase()
+        val old = resolve(from) ?: return@replace match.value
+        val target = locate(old.map(::decodeSegment))?.map(::encode) ?: old
+        if (resolve(to)?.let(::key) == key(target)) return@replace match.value
         val names = target.map(::decodeSegment)
-        if (moved != null && names.last().endsWith(".md", ignoreCase = true) && names.size > moved.size && names.subList(0, moved.size) == moved) return@replace match.value
         var shared = 0
         while (shared < to.size && shared < names.size - 1 && to[shared] == names[shared]) shared++
         val next = "../".repeat(to.size - shared) + target.drop(shared).joinToString("/") + url.substring(path.length)

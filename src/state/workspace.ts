@@ -1,6 +1,6 @@
 import type { Change, Folder, Note, Settings, Workspace, WorkspaceNode } from '../types';
 import { normalizeSettings } from '../settings/model.ts';
-import { rebaseLinks, relink } from './links.ts';
+import { relink } from './links.ts';
 
 export function createStore(initial: Workspace) {
   let workspace = initial;
@@ -81,9 +81,6 @@ export function createStore(initial: Workspace) {
     move(id: string, parentId: string | null) {
       const node = workspace.nodes[id];
       if (!node || node.parentId === parentId || (parentId && (workspace.nodes[parentId]?.type !== 'folder' || collect(id).has(parentId)))) return;
-      const notes = [...collect(id)].filter(item => workspace.nodes[item].type === 'note');
-      const folders = new Map(notes.map(item => [item, folderPath(item)]));
-      const moved = node.type === 'folder' ? [...folderPath(id), node.name] : undefined;
       const changed = relink(workspace.nodes, () => {
         const list = siblings(node.parentId);
         list.splice(list.indexOf(id), 1);
@@ -91,11 +88,6 @@ export function createStore(initial: Workspace) {
         node.parentId = parentId;
         siblings(parentId).push(id);
       });
-      for (const item of notes) {
-        const note = workspace.nodes[item] as Note;
-        const markdown = rebaseLinks(note.markdown, folders.get(item)!, folderPath(item), moved);
-        if (markdown !== note.markdown) { note.markdown = markdown; changed.push(item); }
-      }
       node.updatedAt = Date.now();
       expand(parentId);
       emit('structure', id);

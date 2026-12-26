@@ -39,8 +39,11 @@ internal fun checkNoteLinks() {
     same(text(moved, "plan"), "![p](../attachments/a.png) [d](../Work/Sub/Deep.md)")
     moved = WorkspaceOps.move(moved, "sub", null)
     same(moved.rootIds, listOf("work", "home", "index", "sub"))
-    // The note moved to Home as "Plan 2" earlier, so this path link already pointed at nothing and only keeps its place.
-    same(text(moved, "deep"), "![x](../attachments/b.png) [up](../Work/Plan.md)")
+    same(text(moved, "deep"), "![x](../attachments/b.png) [up](../Home/Plan%202.md)")
+    val files = base.copy(nodes = base.nodes + ("index" to (base.nodes["index"] as Note).copy(markdown = "[a](Work/Plan.md#Part) [b](<work/plan.md>) `[d](Work/Plan.md)`")) + ("plan" to (base.nodes["plan"] as Note).copy(markdown = "![near](p.png) [d](Sub/Deep.md)")))
+    val retitled = WorkspaceOps.rename(files, "plan", "My plan: v2")
+    same(text(retitled, "index"), "[a](Work/My%20plan_%20v2.md#Part) [b](<Work/My plan_ v2.md>) `[d](Work/Plan.md)`")
+    same(text(WorkspaceOps.rename(retitled, "work", "Office"), "plan"), "![near](../Work/p.png) [d](Sub/Deep.md)")
     moved = WorkspaceOps.move(moved, "home", "sub")
     same(WorkspaceOps.move(moved, "sub", "home"), moved)
     same(WorkspaceOps.moveTargets(base, "work").map { it.second }, listOf("Home"))
@@ -48,7 +51,7 @@ internal fun checkNoteLinks() {
 
     same(rebaseLinks("[a](https://x.y) [b](#top) [c](/abs) `[d](e.md)` ![f](<my file.png>)", emptyList(), listOf("A")), "[a](https://x.y) [b](#top) [c](/abs) `[d](e.md)` ![f](<../my file.png>)")
     same(rebaseLinks("[a](b.md#h) [out](../../x.md)", listOf("One two"), emptyList()), "[a](One%20two/b.md#h) [out](../../x.md)")
-    same(rebaseLinks("[in](Sub/b.md) ![pic](p.png) [out](../c.md)", listOf("A"), listOf("B", "A"), listOf("A")), "[in](Sub/b.md) ![pic](../../A/p.png) [out](../../c.md)")
+    same(rebaseLinks("[in](Sub/b.md) ![pic](p.png) [out](../c.md)", listOf("A"), listOf("B", "A")) { path -> if (path == listOf("A", "Sub", "b.md")) listOf("B") + path else null }, "[in](Sub/b.md) ![pic](../../A/p.png) [out](../../c.md)")
 
     val names = WorkspaceOps.addNote(WorkspaceOps.addNote(base, "a/b.md", null).first, "A B", null)
     same(names.first.nodes[names.second]?.name, "A B 2")

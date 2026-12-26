@@ -23,11 +23,6 @@ export function noteLink(target: string, label?: string): HTMLElement {
   return link;
 }
 
-/** Note names linked from Markdown, lower-cased without headings or aliases. */
-export function linkedNames(markdown: string): string[] {
-  return Array.from(markdown.matchAll(/\[\[([^[\]\n|#]+)(?:#[^[\]\n|]*)?(?:\|[^[\]\n]*)?\]\]/g), match => match[1].trim().toLowerCase());
-}
-
 /** Cells of a pipe-table row; `\|` is a literal pipe. */
 function tableCells(line: string): string[] {
   const text = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');

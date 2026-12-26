@@ -44,9 +44,36 @@ function rewriteLines(markdown: string, replace: (line: string) => string): stri
   }).join('\n');
 }
 
+/** A note's folders and name as they are on disk. shortcut: ignores the "(2)" added when two names give the same file; use the manifest paths if that matters. */
+function filePath(nodes: Nodes, id: string): string[] {
+  return notePath(nodes, id).split('/').map(name => name.replace(/[\u0000-\u001f\u007f-\u009f<>:"|?*\\]/g, '_').trim().replace(/[. ]+$/, ''));
+}
+
+export interface Backlink { id: string; name: string; context: string }
+
+/** Notes with a link that opens note [id], each with the first line containing one. */
+export function backlinks(nodes: Nodes, id: string): Backlink[] {
+  const resolve = noteResolver(nodes), result: Backlink[] = [];
+  for (const note of notesIn(nodes)) {
+    if (note.id === id || !note.markdown.includes('[[')) continue;
+    let found: string | undefined;
+    rewriteLines(note.markdown, line => {
+      if (found === undefined && Array.from(line.matchAll(WIKI_LINK)).some(match => match[2] && resolve(match[2])?.id === id)) found = line;
+      return line;
+    });
+    if (found === undefined) continue;
+    const context = found.replace(WIKI_LINK, (match, _ticks, target?: string, _heading?: string, label = '') => target ? label.replace(/^\\?\|/, '') || target : match)
+      .replace(/^\s*(?:[-*+>]|#{1,6}|\d+\.)\s+(?:\[[ xX]\]\s+)?/, '').trim();
+    result.push({ id: note.id, name: note.name, context });
+  }
+  return result.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Runs [change] on note names or folders, then updates the links that would stop reaching their note. Returns the edited note IDs. */
 export function relink(nodes: Nodes, change: () => void): string[] {
   const before = noteResolver(nodes);
+  const files = new Map(notesIn(nodes).map(note => [note.id, filePath(nodes, note.id)]));
+  const ids = new Map(Array.from(files, ([id, path]) => [path.join('/').toLowerCase(), id]));
   change();
   const after = noteResolver(nodes);
   const counts = new Map<string, number>();
@@ -66,13 +93,21 @@ export function relink(nodes: Nodes, change: () => void): string[] {
     targets.set(target, next);
     return next;
   };
+  const locate = (path: string[]) => {
+    const file = path.join('/'), id = /\.md$/i.test(file) ? ids.get(file.slice(0, -3).toLowerCase()) : undefined;
+    if (!id || !nodes[id]) return undefined;
+    const next = filePath(nodes, id);
+    next[next.length - 1] += file.slice(-3);
+    return next;
+  };
   const changed: string[] = [];
   for (const note of notesIn(nodes)) {
-    if (!note.markdown.includes('[[')) continue;
-    const markdown = rewriteLines(note.markdown, line => line.replace(WIKI_LINK, (match, _ticks, target?: string, heading = '', label = '') => {
+    let markdown = note.markdown;
+    if (markdown.includes('[[')) markdown = rewriteLines(markdown, line => line.replace(WIKI_LINK, (match, _ticks, target?: string, heading = '', label = '') => {
       const next = target && updated(target);
       return !next || next === target ? match : `[[${next}${heading}${label}]]`;
     }));
+    if (markdown.includes('](')) markdown = rebaseLinks(markdown, files.get(note.id)!.slice(0, -1), filePath(nodes, note.id).slice(0, -1), locate);
     if (markdown !== note.markdown) { note.markdown = markdown; note.updatedAt = Date.now(); changed.push(note.id); }
   }
   return changed;
@@ -81,23 +116,28 @@ export function relink(nodes: Nodes, change: () => void): string[] {
 const decoded = (segment: string) => { try { return decodeURIComponent(segment); } catch { return segment; } };
 
 /**
- * Keeps relative links and images working after a note moves from folder [from] to folder [to].
- * Links to notes inside [moved], the folder that moved together with the note, stay as they are; other files do not move.
+ * Keeps relative links and images working when a note's folder changes from [from] to [to], or a linked note moves.
+ * [locate] gives the new path of a linked note; every other file stays where it is.
  */
-export function rebaseLinks(markdown: string, from: string[], to: string[], moved?: string[]): string {
+export function rebaseLinks(markdown: string, from: string[], to: string[], locate: (path: string[]) => string[] | undefined = () => undefined): string {
   return rewriteLines(markdown, line => line.replace(RELATIVE_LINK, (match, _ticks, start?: string, destination?: string) => {
     if (!start || !destination) return match;
     const angled = destination.startsWith('<'), url = angled ? destination.slice(1, -1) : destination;
     if (/^(?:[a-z][a-z\d+.-]*:|[#/\\?])/i.test(url)) return match;
     const [, path, suffix] = url.match(/^([^?#]*)(.*)$/)!;
     const encode = (name: string) => angled ? name : encodeURIComponent(name).replace(/\(/g, '%28').replace(/\)/g, '%29');
-    const target = from.map(encode);
-    for (const segment of path.split('/')) {
-      if (segment === '..') { if (!target.length) return match; target.pop(); }
-      else if (segment !== '.') target.push(segment);
-    }
-    const names = target.map(decoded);
-    if (moved && /\.md$/i.test(names.at(-1)!) && names.length > moved.length && moved.every((name, index) => name === names[index])) return match;
+    const resolve = (folder: string[]) => {
+      const target = [...folder];
+      for (const segment of path.split('/')) {
+        if (segment === '..') { if (!target.length) return undefined; target.pop(); }
+        else if (segment !== '.') target.push(segment);
+      }
+      return target;
+    };
+    const old = resolve(from.map(encode));
+    if (!old) return match;
+    const located = locate(old.map(decoded)), target = located?.map(encode) ?? old, names = target.map(decoded);
+    if (resolve(to.map(encode))?.map(decoded).join('/').toLowerCase() === names.join('/').toLowerCase()) return match;
     let shared = 0;
     while (shared < to.length && shared < names.length - 1 && to[shared] === names[shared]) shared++;
     const next = '../'.repeat(to.length - shared) + target.slice(shared).join('/') + suffix;

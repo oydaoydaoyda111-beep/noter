@@ -3,7 +3,7 @@ import { missingFilesNotice } from './desktop/startup';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createStore } from './state/workspace';
-import { notePath as pathOf, noteResolver } from './state/links';
+import { backlinks, notePath as pathOf, noteResolver } from './state/links';
 import { applyView, storage, validateWorkspace } from './storage/storage';
 import { createEditor } from './editor/editor';
 import { createTree } from './tree/tree';
@@ -17,7 +17,6 @@ import { icon } from './ui/icons';
 import { nameEmoji } from './ui/emoji';
 import { el } from './ui/dom';
 import type { Note, WorkspaceNode } from './types';
-import { linkedNames } from './editor/markdown';
 import type { NoteLinks } from './editor/links';
 import { createFinance } from './finance/finance';
 
@@ -182,17 +181,13 @@ export async function startApp(mount: HTMLElement) {
     const container = get('backlinks');
     const note = store.activeNote;
     container.replaceChildren();
-    const names = note ? new Set([note.name.toLowerCase(), notePath(note.id).toLowerCase()]) : new Set<string>();
-    const linksHere = (markdown: string) => linkedNames(markdown).some(target => names.has(target.replace(/\.md$/, '')));
-    const sources = note ? allNotes().filter(other => other.id !== note.id && linksHere(other.markdown)).sort((a, b) => a.name.localeCompare(b.name)) : [];
+    const sources = note ? backlinks(store.workspace.nodes, note.id) : [];
     container.hidden = !sources.length;
     if (!sources.length) return;
     container.append(el('h2', 'backlinks-title', `Linked from ${sources.length} ${sources.length === 1 ? 'note' : 'notes'}`));
     for (const source of sources) {
-      const line = source.markdown.split('\n').find(linksHere) ?? '';
-      const context = line.replace(/\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g, (_, target: string, label?: string) => label || target).replace(/^\s*(?:[-*+>]|#{1,6}|\d+\.)\s+/, '').trim();
       const item = el('button', 'backlink'); item.type = 'button';
-      item.append(el('span', 'backlink-name', source.name), el('span', 'backlink-context', context.length > 160 ? `${context.slice(0, 160)}…` : context));
+      item.append(el('span', 'backlink-name', source.name), el('span', 'backlink-context', source.context.length > 160 ? `${source.context.slice(0, 160)}…` : source.context));
       item.onclick = () => open(source.id);
       container.append(item);
     }
