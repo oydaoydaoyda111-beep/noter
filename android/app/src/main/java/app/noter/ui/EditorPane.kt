@@ -422,7 +422,7 @@ fun EditorPane(
                             BasicTextField(
                                 value = state.value,
                                 onValueChange = { apply(handleTyping(state.value, it), step = false) },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = (viewport - if (imeVisible) 0.dp else 100.dp).coerceAtLeast(80.dp))
+                                modifier = Modifier.fillMaxWidth().heightIn(min = (viewport - if (imeVisible) 0.dp else if (backlinks.isEmpty()) 100.dp else 200.dp).coerceAtLeast(80.dp))
                                     .padding(top = if (imeVisible) 12.dp else 0.dp, bottom = 24.dp)
                                     .semantics { contentDescription = "Note content" }
                                     .focusRequester(focusRequester)

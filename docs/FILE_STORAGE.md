@@ -5,7 +5,7 @@ The selected workspace folder is the source of truth on both platforms. There is
 ## Workspace v1
 
 - Notes are UTF-8 Markdown files; directories represent folders. Writers save UTF-8 without a byte-order mark. Both readers also accept a UTF-8 BOM and BOM-marked UTF-16LE/BE, which Windows tools write, and keep those bytes until the note is edited.
-- Paths are unique ignoring letter case. The desktop matches manifest paths to files ignoring case, so an external case-only rename keeps its note ID, and it renames case-only changes in place, because case-insensitive volumes resolve both spellings to the same file.
+- Paths are unique ignoring letter case. Both apps match manifest paths to files ignoring case, so an external case-only rename keeps its note ID, and they never write then delete for a case-only change, because case-insensitive volumes resolve both spellings to the same file. The desktop renames in place; Android renames through a temporary name with a private journal, so an interrupted rename is restored.
 - `.noter/workspace.json` is a JSON object with `workspace` and `paths`.
 - `workspace.version` is `1`. Nodes are keyed by stable IDs and contain `id`, `type`, `name`, `parentId`, `createdAt`, and `updatedAt`; folders also contain ordered `children` IDs.
 - `paths` maps those IDs to relative paths with `/` separators. The manifest omits note bodies; `.md` files contain the actual Markdown.

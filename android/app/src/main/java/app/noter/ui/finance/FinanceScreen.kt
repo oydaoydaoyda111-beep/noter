@@ -199,7 +199,7 @@ fun FinanceScreen(
             BulkEditor(finance, selected, settings, vm::commit, onDone = { bulkEditing = false; selection = emptySet() }) { bulkEditing = false }
         }
         if (bulkDeleting) MessageDialog(
-            "Delete ${selected.size} selected entries?",
+            "Delete ${selected.size} selected ${if (selected.size == 1) "entry" else "entries"}?",
             "Linked transfers include both account entries, even when one is outside the filter. All selected entries will be deleted and balances recalculated.",
             "Delete", "Cancel",
             onConfirm = {

@@ -173,6 +173,36 @@ private fun checkVaultSyncSafety(context: Context) {
     }
     testTree(context) { tree ->
         val saf = tree.saf()
+        for ((path, text) in listOf("todo.md" to "Keep me", "work/a.md" to "Inside", "work/gone.md" to "Gone", "work/sub/b.md" to "Deep", "work/p.png" to "image")) saf.writeAtomic(path, text.toByteArray())
+        val vault = Vault(saf)
+        val loaded = vault.load()
+        fun id(name: String) = loaded.workspace.nodes.values.single { it.name == name }.id
+        var edited = WorkspaceOps.rename(loaded.workspace, id("todo"), "Todo")
+        edited = WorkspaceOps.rename(edited, id("work"), "Work")
+        edited = WorkspaceOps.rename(edited, id("a"), "A")
+        edited = WorkspaceOps.edit(WorkspaceOps.delete(edited, id("gone")), id("b"), "Deeper")
+        val revision = vault.save(edited, loaded.revision)
+        fun names(path: String?) = saf.list(path?.let { saf.resolve(it)!!.doc } ?: saf.rootDoc).map { it.name }.filter { !it.startsWith(".") }.toSet()
+        check(names(null) == setOf("Todo.md", "Work") && names("Work") == setOf("A.md", "sub", "p.png")) { "Case-only renames left ${names(null)} and ${names("Work")}" }
+        check(tree.text(saf, "Todo.md") == "Keep me" && tree.text(saf, "Work/A.md") == "Inside" && tree.text(saf, "Work/sub/b.md") == "Deeper")
+        val reloaded = Vault(tree.saf()).load()
+        check(reloaded.revision == revision && reloaded.workspace.nodes.mapValues { it.value.name } == edited.nodes.mapValues { it.value.name })
+
+        // The same change made outside Noter keeps the note ID.
+        saf.renameCase("Todo.md", "TODO.md")
+        check(Vault(saf).load().workspace.nodes.getValue(id("todo")).name == "TODO")
+        check(runCatching { saf.writeAtomic("todo.md", "other".toByteArray()) }.exceptionOrNull() is SyncConflictException)
+        check(names(null) == setOf("TODO.md", "Work") && tree.text(saf, "TODO.md") == "Keep me")
+
+        for ((from, to) in listOf("TODO.md" to "Todo.md", "Work" to "WORK")) {
+            tree.provider.renameFailure = to
+            check(runCatching { saf.renameCase(from, to) }.exceptionOrNull() is AssertionError)
+            check(tree.saf().resolve(from) != null) { "An interrupted case-only rename was not restored" }
+        }
+        check(tree.text(tree.saf(), "Work/A.md") == "Inside")
+    }
+    testTree(context) { tree ->
+        val saf = tree.saf()
         val vault = Vault(saf)
         val loaded = vault.load()
         val names = listOf("COM1", "COM١", "NUL", "A/B", "Résumé 📝")
@@ -272,6 +302,7 @@ private class TestDocumentsProvider(private val directory: File) : DocumentsProv
     var failNextAppend = false
     var truncateNextAppend = false
     var deleteFailure: (() -> Unit)? = null
+    var renameFailure: String? = null
 
     init { items["root"] = Item("root", "", "root", true, directory) }
 
@@ -342,11 +373,19 @@ private class TestDocumentsProvider(private val directory: File) : DocumentsProv
             promotionFailure = null
             failure?.invoke()
         }
+        if (displayName == renameFailure) {
+            renameFailure = null
+            throw AssertionError("Injected interruption during a rename")
+        }
         if (items.values.any { it.parent == item.parent && it.name == displayName }) throw FileNotFoundException("Name exists")
+        // Android's shared storage ignores letter case and numbers a name that is taken, even by the renamed entry itself.
+        val taken = items.values.any { it.parent == item.parent && it.name.equals(displayName, ignoreCase = true) }
+        val name = if (taken) displayName.replace(Regex("(\\.[^.]*)?$"), " (1)$1") else displayName
         // Local document providers can change document IDs after a rename.
         val id = UUID.randomUUID().toString()
         items.remove(documentId)
-        items[id] = item.copy(id = id, name = displayName)
+        items[id] = item.copy(id = id, name = name)
+        for (child in items.values.filter { it.parent == documentId }) items[child.id] = child.copy(parent = id)
         return id
     }
 

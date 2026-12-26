@@ -79,10 +79,12 @@ class Saf(private val resolver: ContentResolver, private val tree: Uri, privateF
             throw IOException("Invalid private file recovery record. Workspace files have been kept.")
         }
         val entries = listRaw(parent)
-        if (entries.none { it.name == name }) {
-            val backup = entries.firstOrNull { it.name == backupName && !it.isDir }
+        // A letter-case rename can have finished: its new spelling is the same file on shared storage.
+        if (entries.none { it.name.equals(name, ignoreCase = true) }) {
+            val folder = journal.optBoolean("folder")
+            val backup = entries.firstOrNull { it.name == backupName && it.isDir == folder }
                 ?: throw IOException("The interrupted save's recovery copy is missing. Pending files have been kept.")
-            if (hash(read(backup.doc)) != journal.getString("oldHash")) {
+            if (!folder && hash(read(backup.doc)) != journal.getString("oldHash")) {
                 throw IOException("A recovery copy changed. Both versions have been kept.")
             }
             DocumentsContract.renameDocument(resolver, uri(backup.doc), name)
@@ -92,13 +94,13 @@ class Saf(private val resolver: ContentResolver, private val tree: Uri, privateF
         if (!record.delete()) throw IOException("Could not retire the private file recovery record.")
     }
 
-    private fun journal(parent: String, name: String, temporary: Uri, stem: String, oldHash: String): File {
+    private fun journal(parent: String, name: String, temporary: Uri, stem: String, oldHash: String, folder: Boolean = false): File {
         if (!recoveryDirectory.mkdirs() && !recoveryDirectory.isDirectory) throw IOException("Could not prepare file recovery.")
         val record = File(recoveryDirectory, "${stem.removePrefix(".noter-write-")}.json")
         val pending = File(recoveryDirectory, ".${record.name}.tmp")
         val bytes = JSONObject().put("tree", tree.toString()).put("parent", parent).put("name", name)
             .put("temporary", "$stem.new").put("temporaryDoc", DocumentsContract.getDocumentId(temporary))
-            .put("backup", "$stem.old").put("oldHash", oldHash).toString().toByteArray()
+            .put("backup", "$stem.old").put("oldHash", oldHash).put("folder", folder).toString().toByteArray()
         FileOutputStream(pending).use { it.write(bytes); it.fd.sync() }
         Files.move(pending.toPath(), record.toPath(), StandardCopyOption.ATOMIC_MOVE)
         return record
@@ -224,14 +226,46 @@ class Saf(private val resolver: ContentResolver, private val tree: Uri, privateF
         }
     }
 
+    /**
+     * Changes only the letter case of a file or folder name. Shared storage ignores case, so it treats the new spelling as
+     * taken; the entry goes through a temporary name, and the journal restores it if that is interrupted.
+     */
+    fun renameCase(path: String, name: String): Unit = synchronized(replacementLock) {
+        val slash = path.lastIndexOf('/')
+        validatePath(path.substring(0, slash + 1) + name)
+        val parent = if (slash < 0) rootDoc else resolve(path.substring(0, slash))?.doc
+            ?: throw SyncConflictException("A folder changed while renaming. Your files have been kept.")
+        val old = path.substring(slash + 1)
+        val siblings = list(parent).filter { it.name.equals(name, ignoreCase = true) }
+        val entry = siblings.singleOrNull { it.name == old }
+        if (entry == null || siblings.size > 1) throw SyncConflictException("“$old” changed while renaming. Your files have been kept.")
+        val stem = ".noter-write-${UUID.randomUUID()}"
+        val record = journal(parent, old, uri(entry.doc), stem, if (entry.isDir) "" else hash(read(entry.doc)), entry.isDir)
+        try {
+            val moved = DocumentsContract.renameDocument(resolver, uri(entry.doc), "$stem.old") ?: throw IOException("Could not rename \"$old\".")
+            DocumentsContract.renameDocument(resolver, moved, name) ?: throw IOException("Could not rename \"$old\".")
+            if (listRaw(parent).none { it.name == name }) throw IOException("The document provider changed the new name. Your files have been kept.")
+            if (!record.delete()) throw IOException("Could not retire the private file recovery record.")
+        } catch (problem: Exception) {
+            recovered = false
+            runCatching { recover(record) }
+            throw problem
+        }
+    }
+
     /** SAF has no atomic replace. Keep the old document until a completed sibling can take its name. */
     fun writeAtomic(path: String, bytes: ByteArray, expected: ByteArray? = null, mustBeAbsent: Boolean = false): Unit = synchronized(replacementLock) {
         validatePath(path)
         val slash = path.lastIndexOf('/')
         val parent = if (slash < 0) rootDoc else ensureDir(path.substring(0, slash))
         val name = path.substring(slash + 1)
-        val existing = child(parent, name)
+        val siblings = list(parent)
+        val existing = siblings.firstOrNull { it.name == name }
         if (mustBeAbsent && existing != null) throw SyncConflictException("A synced file now uses that name. Both versions have been kept.")
+        // Shared storage ignores letter case and would save the file under a numbered name instead.
+        if (existing == null) siblings.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let {
+            throw SyncConflictException("“${it.name}” already uses this name with other capital letters. Your files have been kept.")
+        }
         val oldBytes = existing?.let {
             if (it.isDir) throw IOException("A folder blocks the file \"$name\".")
             read(it.doc)

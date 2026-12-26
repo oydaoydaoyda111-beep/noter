@@ -237,7 +237,14 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
                 if (bytes != null && byteOrderMark(bytes) != null) encoded[path] = bytes
             }
         }
-        return Snapshot(disk, contents, manifest, encoded)
+        return Snapshot(disk, contents, aligned(manifest, disk), encoded)
+    }
+
+    /** Paths are unique ignoring letter case, so a case-only rename made elsewhere, or interrupted here, still matches its note ID. */
+    private fun aligned(manifest: Manifest, disk: Map<String, Entry>): Manifest {
+        if (manifest.paths.values.all { it in disk }) return manifest
+        val spelling = disk.keys.associateBy { it.lowercase() }
+        return Manifest(manifest.workspace, manifest.paths.mapValues { (_, path) -> if (path in disk) path else spelling[path.lowercase()] ?: path }, manifest.bytes)
     }
 
     /** The last verified folder contents, so text-only saves can update the revision without rereading every note. */
@@ -731,22 +738,41 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
                 throw SyncConflictException("Workspace metadata changed while saving. Your edits are still in memory.")
             }
         }
-        val intended = TreeMap(initial.contents)
+        // Only letter case changed: the entry is renamed in place, parents first, because a copy would meet its own old name.
+        val caseRenames = paths.entries.mapNotNull { (id, path) -> previous.paths[id]?.takeIf { it != path && it.equals(path, ignoreCase = true) }?.let { it to path } }.toMap()
+        for ((old, path) in caseRenames.entries.sortedBy { (_, path) -> path.count { it == '/' } }) {
+            val name = path.substringAfterLast('/')
+            if (old.substringAfterLast('/') == name) continue
+            checkManifest(previous.bytes)
+            saf.renameCase(path.dropLast(name.length) + old.substringAfterLast('/'), name)
+        }
+        fun respelled(path: String): String {
+            var prefix = path
+            while (true) {
+                caseRenames[prefix]?.let { return it + path.substring(prefix.length) }
+                if ('/' !in prefix) return path
+                prefix = prefix.substringBeforeLast('/')
+            }
+        }
+        val present = initial.disk.mapKeys { respelled(it.key) }
+        val contents = initial.contents.mapKeys { respelled(it.key) }
+        val encoded = initial.encoded.mapKeys { respelled(it.key) }
+        val intended = TreeMap(contents)
         // Publish destinations and metadata before deleting any renamed/deleted originals.
         for ((id, relative) in paths) {
             when (val node = workspace.nodes.getValue(id)) {
                 is Folder -> {
-                    if (relative !in disk) {
+                    if (relative !in present) {
                         checkManifest(previous.bytes)
                         saf.ensureDir(relative)
                     }
                     intended[relative] = null
                 }
                 is Note -> {
-                    val old = initial.contents[relative]
+                    val old = contents[relative]
                     if (old != node.markdown) {
                         checkManifest(previous.bytes)
-                        saf.writeAtomic(relative, node.markdown.toByteArray(), initial.encoded[relative] ?: old?.toByteArray(), relative !in disk)
+                        saf.writeAtomic(relative, node.markdown.toByteArray(), encoded[relative] ?: old?.toByteArray(), relative !in present)
                     }
                     intended[relative] = node.markdown
                 }
@@ -755,11 +781,11 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         val bytes = metadataBytes(workspace, paths, previous)
         saf.writeAtomic(MANIFEST, bytes, previous.bytes.takeIf { it.isNotEmpty() }, previous.bytes.isEmpty())
         val wanted = paths.values.toSet()
-        for (old in previous.paths.values.filter { it !in wanted }.sortedByDescending { it.length }) {
+        for (old in previous.paths.values.map(::respelled).filter { it !in wanted }.sortedByDescending { it.length }) {
             checkManifest(bytes)
             val entry = saf.resolve(old) ?: continue
-            val wasFolder = disk[old]?.isDir
-            if (wasFolder != entry.isDir || (!entry.isDir && decode(saf.read(entry.doc, MAX_NOTE), old) != initial.contents[old])) {
+            val wasFolder = present[old]?.isDir
+            if (wasFolder != entry.isDir || (!entry.isDir && decode(saf.read(entry.doc, MAX_NOTE), old) != contents[old])) {
                 throw SyncConflictException("An old note changed while saving. Both versions have been kept; reload before saving again.")
             }
             // SAF deletes folders recursively, so only remove folders that are already empty.

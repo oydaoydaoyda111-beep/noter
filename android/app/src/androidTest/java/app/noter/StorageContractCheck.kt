@@ -113,10 +113,13 @@ class StorageContractCheck : Instrumentation() {
         sameFinance(state.finance, expectedFinance)
         check(state.templateSha256 == expected.getString("templateSha256"))
         validateFinance(state.finance)
-        val transfer = state.finance.transactions.filter { it.transferId != null }
-        val removed = app.noter.finance.removeTransactions(state.finance, setOf(transfer.first().id))
+        val row = state.finance.transactions.first()
+        val transfer = listOf(row.copy(id = "out", account = state.finance.accounts[0].name, cents = -500, transferId = "pair"), row.copy(id = "in", account = state.finance.accounts[1].name, cents = 500, transferId = "pair"))
+        val linked = state.finance.copy(transactions = transfer + state.finance.transactions)
+        val removed = app.noter.finance.removeTransactions(linked, setOf("out"))
+        check(removed.transactions == state.finance.transactions)
         check(app.noter.finance.restoreTransactions(removed, transfer).transactions == removed.transactions + transfer)
-        rejects { app.noter.finance.restoreTransactions(state.finance, transfer) }
+        rejects { app.noter.finance.restoreTransactions(linked, transfer) }
         rejects { app.noter.finance.restoreTransactions(removed.copy(transactions = removed.transactions + transfer.first()), transfer) }
         rejects { app.noter.finance.restoreTransactions(removed.copy(accounts = emptyList()), transfer) }
         check(state.finance.budgets?.single() == app.noter.finance.Budget("2026-10", "Food", 5000))
