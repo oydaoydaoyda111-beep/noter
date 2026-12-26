@@ -754,25 +754,36 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
   }
 
   const imageUrls = new Map<string, Promise<string | null>>();
+  // Undo and reopened notes restore figures whose image address no longer exists, so loading is tracked per element.
+  const hydrated = new WeakMap<HTMLElement, string>();
+  function showImage(figure: HTMLElement, source: string, noteId: string, attempt = 0) {
+    let url = imageUrls.get(source);
+    if (!url) {
+      url = readAttachment(noteId, source).then(bytes => URL.createObjectURL(new Blob([bytes]))).catch(() => null);
+      imageUrls.set(source, url);
+    }
+    const loading = url;
+    void loading.then(href => {
+      if (!root.contains(figure) || figure.dataset.src !== source || currentId !== noteId) return;
+      if (!href) {
+        figure.replaceChildren(el('span', 'md-image-status', `Image not found: ${source}`));
+        // The image may still be syncing, or this note may just have moved and not be saved yet.
+        if (imageUrls.get(source) === loading) imageUrls.delete(source);
+        setTimeout(() => { if (root.contains(figure) && figure.dataset.src === source && currentId === noteId) showImage(figure, source, noteId, attempt + 1); }, attempt < 3 ? 2000 : 10000);
+        return;
+      }
+      const image = el('img'); image.src = href; image.alt = figure.dataset.alt ?? ''; image.draggable = false;
+      figure.replaceChildren(image);
+    });
+  }
   function hydrateImages() {
     const noteId = currentId;
     for (const figure of root.querySelectorAll<HTMLElement>('figure.md-image')) {
       const source = figure.dataset.src ?? '';
-      if (figure.dataset.shown === source) continue;
-      figure.dataset.shown = source;
+      if (hydrated.get(figure) === source) continue;
+      hydrated.set(figure, source);
       figure.replaceChildren(el('span', 'md-image-status', 'Loading image…'));
-      if (!noteId) continue;
-      let url = imageUrls.get(source);
-      if (!url) {
-        url = readAttachment(noteId, source).then(bytes => URL.createObjectURL(new Blob([bytes]))).catch(() => null);
-        imageUrls.set(source, url);
-      }
-      void url.then(href => {
-        if (!root.contains(figure) || figure.dataset.src !== source || currentId !== noteId) return;
-        if (!href) { figure.replaceChildren(el('span', 'md-image-status', `Image not found: ${source}`)); return; }
-        const image = el('img'); image.src = href; image.alt = figure.dataset.alt ?? ''; image.draggable = false;
-        figure.replaceChildren(image);
-      });
+      if (noteId) showImage(figure, source, noteId);
     }
   }
 
@@ -1398,10 +1409,10 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
   });
 
   return {
-    load(id: string | null, markdown = '') {
-      if (currentId === id) return;
-      if (currentId) positions.set(currentId, bookmark(root));
-      currentId = id; savedRange = null; history.reset(); selectedBlocks = [];
+    load(id: string | null, markdown = '', reload = false) {
+      if (currentId === id && !reload) return;
+      if (currentId) { positions.set(currentId, bookmark(root)); if (!reload) history.park(currentId, domToMarkdown(root)); }
+      currentId = id; savedRange = null; history.open(id, markdown); selectedBlocks = [];
       floating.hidden = true; dismissedRange = null;
       slashMenu.reset(); linkPicker?.reset();
       clearTimeout(syntaxTimer);

@@ -13,8 +13,8 @@ export interface Finance {
   budgets?: Budget[];
 }
 export function money(value: string): number {
-  if (!/^-?\d+(?:\.\d{1,2})?$/.test(value.trim())) throw new Error('Enter an amount with at most two decimal places.');
-  const [whole, fraction = ''] = value.trim().replace('-', '').split('.');
+  if (!/^-?\d+(?:[.,]\d{1,2})?$/.test(value.trim())) throw new Error('Enter an amount with at most two decimal places.');
+  const [whole, fraction = ''] = value.trim().replace('-', '').split(/[.,]/);
   const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
   if (!Number.isSafeInteger(cents)) throw new Error('Amount is too large.');
   return value.trim().startsWith('-') ? -cents : cents;

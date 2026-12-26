@@ -159,14 +159,14 @@ fn manifest(bytes: Option<&[u8]>) -> Result<Manifest> {
 fn by_lowercase<'a, T>(entries: impl Iterator<Item = (&'a String, T)>) -> BTreeMap<String, T> {
     entries.map(|(path, value)| (path.to_lowercase(), value)).collect()
 }
-fn complete_snapshot(root: &Path, disk: &BTreeMap<String, Option<String>>, previous: &Manifest) -> Result<()> {
+fn complete_snapshot(root: &Path, disk: &BTreeMap<String, Option<String>>, previous: &Manifest, accepted: &[String]) -> Result<()> {
     let disk = by_lowercase(disk.iter());
     for (id, relative) in &previous.paths {
         safe_path(root, relative)?;
         let matches = match disk.get(&relative.to_lowercase()) {
             Some(Some(_)) => previous.workspace["nodes"][id]["type"] == "note",
             Some(None) => previous.workspace["nodes"][id]["type"] == "folder",
-            None => false,
+            None => accepted.contains(relative),
         };
         if !matches {
             return Err("SYNC_CONFLICT: Some workspace files are missing or do not match their metadata. Wait for synchronization to finish and reload. Your files and note IDs have been kept.".into());
@@ -483,11 +483,28 @@ impl RevisionProbe {
         Ok(revision)
     }
 }
+/// Files and folders the metadata lists that are not on disk.
+pub fn missing_files(root: &Path) -> Result<Vec<String>> {
+    let (disk, metadata) = read_snapshot(root)?;
+    let disk = by_lowercase(disk.iter());
+    let mut missing: Vec<_> = manifest(metadata.as_deref())?
+        .paths
+        .into_values()
+        .filter(|path| !disk.contains_key(&path.to_lowercase()))
+        .collect();
+    missing.sort();
+    Ok(missing)
+}
 pub fn load(root: &Path) -> Result<LoadedWorkspace> {
+    load_without(root, &[])
+}
+/// Loads the workspace and drops the `accepted` missing files from its metadata. Other missing files still
+/// stop loading, so files that disappeared after the user agreed are not dropped with them.
+pub fn load_without(root: &Path, accepted: &[String]) -> Result<LoadedWorkspace> {
     let (disk, metadata) = read_snapshot(root)?;
     let before = snapshot_revision(&disk, metadata.as_deref().unwrap_or_default());
     let previous = manifest(metadata.as_deref())?;
-    complete_snapshot(root, &disk, &previous)?;
+    complete_snapshot(root, &disk, &previous, accepted)?;
     let reverse = by_lowercase(previous.paths.iter().map(|(id, path)| (path, id)));
     let mut paths = BTreeMap::new();
     let mut ids = HashSet::new();
@@ -1005,6 +1022,30 @@ fn save_before_change(
     }
     Ok(saved_revision)
 }
+const BACKUP_RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// Removes note copies in `.noter/trash` and `.noter/recovery` made more than 30 days ago. Only folders
+/// named by this app (`<milliseconds>-<uuid>`) are removed; Finance copies are single files and stay.
+pub fn prune_backups(root: &Path) -> Result<()> {
+    let limit = now().saturating_sub(BACKUP_RETENTION.as_millis() as u64);
+    for relative in [".noter/trash", ".noter/recovery"] {
+        let entries = match fs::read_dir(safe_path(root, relative)?) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(error("Could not read old copies", e)),
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let expired = name.split_once('-').is_some_and(|(millis, id)| {
+                millis.parse::<u64>().is_ok_and(|millis| millis < limit) && Uuid::parse_str(id).is_ok()
+            });
+            if expired && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                // A copy that is open elsewhere is removed the next time the workspace opens.
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
 const FINANCE_LOGS: &str = ".noter/finance";
 const EXPENSE_PLANS: &str = ".noter/planned-expenses.json";
 static EXPENSE_PLANS_LOCK: Mutex<()> = Mutex::new(());
@@ -1290,6 +1331,30 @@ pub fn read_finance(root: &Path, device: &str) -> Result<Value> {
     }
     Ok(json!({"logs": logs, "legacy": legacy, "template": template, "ownLogSha256": own_log_sha256, "templateSha256": template_sha256}))
 }
+/// Replaces this device's log with an equivalent shorter one and returns its fingerprint. The original
+/// stays in `.noter/trash` in a dated folder, which `prune_backups` removes after 30 days.
+pub fn compact_finance(root: &Path, device: &str, text: &str, expected_own_log: &str) -> Result<String> {
+    if device.is_empty() || device.len() > 64 || !device.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Invalid device identifier.".into());
+    }
+    if !text.ends_with('\n')
+        || text.lines().any(|line| serde_json::from_str::<Value>(line).map_or(true, |value| value["v"] != 1 || value["dev"] != device))
+    {
+        return Err("Invalid Finance log.".into());
+    }
+    let name = format!("log-{device}.jsonl");
+    let relative = format!("{FINANCE_LOGS}/{name}");
+    let path = safe_path(root, &relative)?;
+    let original = read_optional(&path)?.unwrap_or_default();
+    let backup = safe_path(root, &format!(".noter/trash/{}-{}/finance/{name}", now(), Uuid::new_v4()))?;
+    if fingerprint(&original) != expected_own_log {
+        return Err("SYNC_CONFLICT: This device's Finance log changed outside Noter.".into());
+    }
+    atomic_write(&backup, &original)?;
+    unchanged_finance(root, &relative, Some(expected_own_log))?;
+    atomic_write(&path, text.as_bytes())?;
+    Ok(fingerprint(text.as_bytes()))
+}
 /// Appends one batch line to this device's log. A replaced workbook template is written first,
 /// so a batch that references its fingerprint never exists without the template itself.
 pub fn append_finance(
@@ -1499,6 +1564,65 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), bytes);
         save(root.path(), loaded.workspace, &loaded.revision).unwrap();
         assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    #[test]
+    fn missing_files_are_dropped_only_after_the_user_accepts_them() {
+        let (root, loaded) = two_notes();
+        let phone = note_id(&loaded.workspace, "Phone");
+        fs::remove_file(root.path().join("Desk.md")).unwrap();
+        assert_eq!(missing_files(root.path()).unwrap(), ["Desk.md"]);
+        let before = fs::read(root.path().join(".noter/workspace.json")).unwrap();
+        assert!(load(root.path()).err().unwrap().contains("SYNC_CONFLICT"));
+        assert!(load_without(root.path(), &["Other.md".into()]).err().unwrap().contains("SYNC_CONFLICT"));
+        assert_eq!(fs::read(root.path().join(".noter/workspace.json")).unwrap(), before);
+        let opened = load_without(root.path(), &["Desk.md".into()]).unwrap();
+        assert_eq!(opened.workspace["nodes"].as_object().unwrap().len(), 1);
+        assert_eq!(note_id(&opened.workspace, "Phone"), phone);
+        assert!(missing_files(root.path()).unwrap().is_empty());
+        fs::write(root.path().join("Desk.md"), "Desk\n").unwrap();
+        let returned = load(root.path()).unwrap();
+        assert_eq!(returned.workspace["nodes"][note_id(&returned.workspace, "Desk")]["markdown"], "Desk\n");
+    }
+    #[test]
+    fn moving_a_note_keeps_its_id_and_text() {
+        let root = tempfile::tempdir().unwrap();
+        let loaded = load(root.path()).unwrap();
+        save(root.path(), workspace(), &loaded.revision).unwrap();
+        let loaded = load(root.path()).unwrap();
+        let mut moved = loaded.workspace;
+        moved["nodes"]["folder"]["children"] = json!([]);
+        moved["nodes"]["note"]["parentId"] = Value::Null;
+        moved["rootIds"] = json!(["folder", "note"]);
+        save(root.path(), moved.clone(), &loaded.revision).unwrap();
+        assert!(!root.path().join("Personal/✅ October 2.md").exists());
+        assert!(root.path().join("✅ October 2.md").exists());
+        assert_eq!(load(root.path()).unwrap().workspace, moved);
+    }
+    #[test]
+    fn cleanup_removes_only_old_note_copies() {
+        let root = tempfile::tempdir().unwrap();
+        let noter = root.path().join(".noter");
+        let old = now() - 31 * 24 * 60 * 60 * 1000;
+        let recent = now() - 29 * 24 * 60 * 60 * 1000;
+        let id = Uuid::new_v4();
+        for folder in ["trash", "recovery"] {
+            for name in [format!("{old}-{id}"), format!("{recent}-{id}"), format!("{old}-mine"), "Keep".into()] {
+                fs::create_dir_all(noter.join(folder).join(&name)).unwrap();
+                fs::write(noter.join(folder).join(&name).join("Note.md"), "text").unwrap();
+            }
+        }
+        fs::write(noter.join(format!("trash/finance-migrated-{old}-{id}.json")), "{}").unwrap();
+        fs::write(noter.join(format!("trash/planned-expenses-{old}-{id}.json")), "{}").unwrap();
+        prune_backups(root.path()).unwrap();
+        for folder in ["trash", "recovery"] {
+            assert!(!noter.join(folder).join(format!("{old}-{id}")).exists());
+            for name in [format!("{recent}-{id}"), format!("{old}-mine"), "Keep".into()] {
+                assert!(noter.join(folder).join(name).join("Note.md").exists());
+            }
+        }
+        assert!(noter.join(format!("trash/finance-migrated-{old}-{id}.json")).exists());
+        assert!(noter.join(format!("trash/planned-expenses-{old}-{id}.json")).exists());
+        prune_backups(tempfile::tempdir().unwrap().path()).unwrap();
     }
     #[test]
     fn unsupported_or_conflicting_metadata_is_never_downgraded() {
@@ -2181,6 +2305,28 @@ mod tests {
         assert!(append("abc", "{\"v\":1}\n{}\n").is_err());
         assert!(append("abc", "not json\n").is_err());
         assert!(!root.path().join(".noter/finance").exists());
+    }
+    #[test]
+    fn finance_compaction_backs_up_the_original_and_refuses_changed_logs() {
+        let root = tempfile::tempdir().unwrap();
+        let line = |seq: u8| format!("{{\"v\":1,\"ts\":{seq},\"dev\":\"abc\",\"seq\":{seq},\"ops\":[]}}\n");
+        let original = format!("{}{}", line(1), line(2));
+        let path = root.path().join(".noter/finance/log-abc.jsonl");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &original).unwrap();
+        let own = fingerprint(original.as_bytes());
+        assert!(compact_finance(root.path(), "abc", &line(2), &fingerprint(b"stale")).is_err());
+        for invalid in ["", "{}\n", line(2).trim_end(), &line(2).replace("abc", "other")] {
+            assert!(compact_finance(root.path(), "abc", invalid, &own).is_err());
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(!root.path().join(".noter/trash").exists());
+        let saved = compact_finance(root.path(), "abc", &line(2), &own).unwrap();
+        assert_eq!(read_finance(root.path(), "abc").unwrap()["ownLogSha256"], json!(saved));
+        assert_eq!(fs::read_to_string(&path).unwrap(), line(2));
+        let copy = fs::read_dir(root.path().join(".noter/trash")).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(fs::read_to_string(copy.join("finance/log-abc.jsonl")).unwrap(), original);
+        append_finance(root.path(), "abc", &line(3), None, false, Some(&saved), None).unwrap();
     }
     #[test]
     fn finance_recovers_only_an_interrupted_tail_and_backs_up_the_original() {

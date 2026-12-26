@@ -1,5 +1,6 @@
 import type { Change, Folder, Note, Settings, Workspace, WorkspaceNode } from '../types';
-import { normalizeSettings } from '../settings/model';
+import { normalizeSettings } from '../settings/model.ts';
+import { rebaseLinks, relink } from './links.ts';
 
 export function createStore(initial: Workspace) {
   let workspace = initial;
@@ -16,6 +17,21 @@ export function createStore(initial: Workspace) {
     for (let index = 2; names.includes(result.toLowerCase()); index++) result = `${base} ${index}`;
     return result;
   };
+  const folderPath = (id: string): string[] => {
+    const names: string[] = [];
+    for (let parent = workspace.nodes[id]?.parentId; parent; parent = workspace.nodes[parent]?.parentId) names.unshift(workspace.nodes[parent].name);
+    return names;
+  };
+  const collect = (id: string, ids = new Set<string>()): Set<string> => {
+    ids.add(id);
+    const node = workspace.nodes[id];
+    if (node?.type === 'folder') node.children.forEach(child => collect(child, ids));
+    return ids;
+  };
+  const expand = (id: string | null) => {
+    for (let folder = id; folder; folder = workspace.nodes[folder]?.parentId ?? null) workspace.collapsedFolders = workspace.collapsedFolders.filter(item => item !== folder);
+  };
+  const emitRelinked = (changed: string[]) => { if (workspace.activeNoteId && changed.includes(workspace.activeNoteId)) emit('relinked', workspace.activeNoteId); };
 
   return {
     get workspace() { return workspace; },
@@ -48,11 +64,7 @@ export function createStore(initial: Workspace) {
       const node: Note | Folder = type === 'note' ? { ...base, type, markdown: '' } : { ...base, type, children: [] };
       workspace.nodes[id] = node;
       siblings(parentId).push(id);
-      let ancestor = parentId;
-      while (ancestor) {
-        workspace.collapsedFolders = workspace.collapsedFolders.filter(item => item !== ancestor);
-        ancestor = workspace.nodes[ancestor]?.parentId ?? null;
-      }
+      expand(parentId);
       emit('structure', id);
       if (type === 'note') this.open(id);
       return node;
@@ -60,20 +72,39 @@ export function createStore(initial: Workspace) {
     rename(id: string, name: string) {
       const node = workspace.nodes[id];
       if (!node || !name.trim()) return;
-      node.name = nameFor(name, node.type, node.parentId, id);
+      const changed = relink(workspace.nodes, () => { node.name = nameFor(name, node.type, node.parentId, id); });
       node.updatedAt = Date.now();
       emit('structure', id);
+      emitRelinked(changed);
+    },
+    /** Moves a note or folder into another folder; null is the top level. */
+    move(id: string, parentId: string | null) {
+      const node = workspace.nodes[id];
+      if (!node || node.parentId === parentId || (parentId && (workspace.nodes[parentId]?.type !== 'folder' || collect(id).has(parentId)))) return;
+      const notes = [...collect(id)].filter(item => workspace.nodes[item].type === 'note');
+      const folders = new Map(notes.map(item => [item, folderPath(item)]));
+      const moved = node.type === 'folder' ? [...folderPath(id), node.name] : undefined;
+      const changed = relink(workspace.nodes, () => {
+        const list = siblings(node.parentId);
+        list.splice(list.indexOf(id), 1);
+        node.name = nameFor(node.name, node.type, parentId);
+        node.parentId = parentId;
+        siblings(parentId).push(id);
+      });
+      for (const item of notes) {
+        const note = workspace.nodes[item] as Note;
+        const markdown = rebaseLinks(note.markdown, folders.get(item)!, folderPath(item), moved);
+        if (markdown !== note.markdown) { note.markdown = markdown; changed.push(item); }
+      }
+      node.updatedAt = Date.now();
+      expand(parentId);
+      emit('structure', id);
+      emitRelinked(changed);
     },
     remove(id: string) {
       const node = workspace.nodes[id];
       if (!node) return;
-      const ids = new Set<string>();
-      const collect = (nodeId: string) => {
-        ids.add(nodeId);
-        const item = workspace.nodes[nodeId];
-        if (item?.type === 'folder') item.children.forEach(collect);
-      };
-      collect(id);
+      const ids = collect(id);
       const list = siblings(node.parentId);
       list.splice(list.indexOf(id), 1);
       const activeIndex = workspace.openTabs.indexOf(workspace.activeNoteId ?? '');
@@ -110,15 +141,7 @@ export function createStore(initial: Workspace) {
       workspace = next;
       emit('reset');
     },
-    path(id: string): string[] {
-      const names: string[] = [];
-      let node = workspace.nodes[id];
-      while (node?.parentId) {
-        node = workspace.nodes[node.parentId];
-        if (node) names.unshift(node.name);
-      }
-      return names;
-    },
+    path: folderPath,
   };
 }
 

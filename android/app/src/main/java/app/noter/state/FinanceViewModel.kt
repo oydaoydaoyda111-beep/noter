@@ -15,11 +15,14 @@ import app.noter.finance.FinanceState
 import app.noter.finance.LoadedPlans
 import app.noter.finance.PlannedExpense
 import app.noter.finance.PlannedFiles
+import app.noter.finance.Transaction
 import app.noter.finance.batchLine
+import app.noter.finance.compactLog
 import app.noter.finance.diffFinance
 import app.noter.finance.parseLegacyFinance
 import app.noter.finance.parseLogs
 import app.noter.finance.replayFinance
+import app.noter.finance.restoreTransactions
 import app.noter.finance.sha256
 import app.noter.finance.validateFinance
 import app.noter.storage.Saf
@@ -60,6 +63,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     var status by mutableStateOf(""); private set
     var statusIsError by mutableStateOf(false); private set
 
+    /** The last deletion, until the next Finance change. */
+    var deleted by mutableStateOf(emptyList<Transaction>()); private set
+
     /** Set by the UI while a Finance dialog is open, so polling never replaces data under an edit. */
     var dialogOpen = false
 
@@ -71,7 +77,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
             checkExternalChanges(force = true)
             while (true) {
                 checkExternalChanges()
-                delay(5000)
+                delay(15_000)
             }
         } else null
     }
@@ -84,6 +90,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     fun bind(uri: Uri) {
         if (uri == boundUri) return
         boundUri = uri
+        deleted = emptyList()
         val application = getApplication<Application>()
         val saf = Saf(application.contentResolver, uri, application.filesDir)
         files = FinanceFiles(saf)
@@ -127,6 +134,13 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         if (state.templateSha256 != templateSha256) throw FinanceException(SYNCING)
         val result = validateFinance(state.finance).withTemplate(template)
         base = FinanceState(result, state.templateSha256)
+        // A failure leaves the log usable, and the next load tries again. If the file did change, saving asks for a reload.
+        runCatching {
+            compactLog(raw.logs, parsed, device)?.let { (text, last) ->
+                target.compact(device, text)
+                seq = last
+            }
+        }
         return result
     }
 
@@ -178,6 +192,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                         base = FinanceState(next, templateSha256)
                     }
                     finance = next
+                    deleted = emptyList()
                     message("Saved in your workspace folder")
                     true
                 } catch (problem: Exception) {
@@ -190,6 +205,25 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+    }
+
+    suspend fun commitRemoval(next: Finance): Boolean {
+        val kept = next.transactions.mapTo(HashSet()) { it.id }
+        val removed = finance?.transactions.orEmpty().filter { it.id !in kept }
+        return commit(next).also { if (it) deleted = removed }
+    }
+
+    suspend fun undoRemoval() {
+        try {
+            commit(restoreTransactions(finance ?: return, deleted))
+        } catch (problem: FinanceException) {
+            message(problem.message.orEmpty(), true)
+        }
+    }
+
+    fun dismissUndo() {
+        deleted = emptyList()
+        if (statusIsError && !loadError) message("")
     }
 
     suspend fun loadPlans(): LoadedPlans {

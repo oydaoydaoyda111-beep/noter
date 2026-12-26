@@ -1,8 +1,11 @@
 package app.noter.ui.finance
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -59,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,7 +76,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Color
@@ -85,15 +94,18 @@ import app.noter.finance.balances
 import app.noter.finance.formatAmount
 import app.noter.finance.formatDate
 import app.noter.finance.removeTransaction
+import app.noter.finance.removeTransactions
+import app.noter.finance.transactionSelection
 import app.noter.model.Settings
 import app.noter.state.FinanceViewModel
 import app.noter.ui.MessageDialog
 import app.noter.ui.NoterColors
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 
-enum class FinanceManager { Accounts, Categories, Planned }
+enum class FinanceManager { Accounts, Categories, Budgets, Reports, Planned }
 
 @Composable
 private fun amountColor(cents: Long): Color = if (cents < 0) NoterColors.danger else NoterColors.positive
@@ -121,8 +133,15 @@ fun FinanceScreen(
     var editor by remember { mutableStateOf<EditRequest?>(null) }
     var actions by remember { mutableStateOf<Transaction?>(null) }
     var deleting by remember { mutableStateOf<Transaction?>(null) }
+    var selection by remember { mutableStateOf(emptySet<String>()) }
+    // A sync can remove selected entries while the list is open.
+    val selected = remember(finance, selection) { finance?.transactions?.filter { it.id in selection }?.mapTo(HashSet()) { it.id }.orEmpty() }
+    var bulkEditing by remember { mutableStateOf(false) }
+    var bulkDeleting by remember { mutableStateOf(false) }
+    var reportMonth by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scope = rememberCoroutineScope()
-    SideEffect { vm.dialogOpen = editor != null || manager != null || deleting != null || actions != null }
+    SideEffect { vm.dialogOpen = editor != null || manager != null || deleting != null || actions != null || (bulkEditing && selected.isNotEmpty()) || bulkDeleting }
+    BackHandler(selected.isNotEmpty()) { selection = emptySet() }
     val format = { cents: Long -> formatAmount(cents, settings.financeCurrency) }
 
     Box(modifier.fillMaxSize()) {
@@ -137,7 +156,11 @@ fun FinanceScreen(
                 Button(onClick = vm::reload) { Text("Reload Finance") }
             }
             finance == null -> Welcome(vm)
-            else -> Overview(vm, finance, settings, format, onEntry = { editor = it }, onRow = { actions = it })
+            else -> Overview(
+                vm, finance, settings, format, onEntry = { editor = it }, onRow = { actions = it },
+                selected = selected, onSelect = { selection = it }, onBulkEdit = { bulkEditing = true }, onBulkDelete = { bulkDeleting = true },
+                reportMonth = reportMonth, onReportShown = { reportMonth = null }, onUndo = { scope.launch { vm.undoRemoval() } },
+            )
         }
     }
 
@@ -151,12 +174,15 @@ fun FinanceScreen(
                     "edit" -> editor = EditRequest(kind, row)
                     "repeat" -> editor = EditRequest(kind, row, duplicate = true)
                     "delete" -> deleting = row
+                    "select" -> selection = transactionSelection(finance, setOf(row.id))
                 }
             }
         }
         when (manager) {
             FinanceManager.Accounts -> AccountManager(finance, format, settings.financeDefaultAccount, setDefaultAccount, vm::commit) { onManager(null) }
             FinanceManager.Categories -> CategoryManager(finance, vm::commit) { onManager(null) }
+            FinanceManager.Budgets -> BudgetsDialog(finance, format, vm::commit) { onManager(null) }
+            FinanceManager.Reports -> ReportsDialog(finance, format, onShowTransactions = { month, account -> reportMonth = month to account; onManager(null) }) { onManager(null) }
             FinanceManager.Planned -> PlannedExpensesDialog(finance, format, vm) { onManager(null) }
             null -> {}
         }
@@ -165,10 +191,23 @@ fun FinanceScreen(
                 if (row.transferId != null) "Delete this transfer?" else "Delete this transaction?",
                 if (row.transferId != null) "Both account entries will be deleted and balances recalculated." else "The account balance will be recalculated.",
                 "Delete", "Cancel",
-                onConfirm = { deleting = null; scope.launch { vm.commit(removeTransaction(finance, row.id)) } },
+                onConfirm = { deleting = null; scope.launch { vm.commitRemoval(removeTransaction(finance, row.id)) } },
                 onDismiss = { deleting = null },
             )
         }
+        if (bulkEditing && selected.isNotEmpty()) {
+            BulkEditor(finance, selected, settings, vm::commit, onDone = { bulkEditing = false; selection = emptySet() }) { bulkEditing = false }
+        }
+        if (bulkDeleting) MessageDialog(
+            "Delete ${selected.size} selected entries?",
+            "Linked transfers include both account entries, even when one is outside the filter. All selected entries will be deleted and balances recalculated.",
+            "Delete", "Cancel",
+            onConfirm = {
+                bulkDeleting = false
+                if (selected.isNotEmpty()) scope.launch { if (vm.commitRemoval(removeTransactions(finance, selected))) selection = emptySet() }
+            },
+            onDismiss = { bulkDeleting = false },
+        )
     }
 }
 
@@ -210,6 +249,13 @@ private fun Overview(
     format: (Long) -> String,
     onEntry: (EditRequest) -> Unit,
     onRow: (Transaction) -> Unit,
+    selected: Set<String>,
+    onSelect: (Set<String>) -> Unit,
+    onBulkEdit: () -> Unit,
+    onBulkDelete: () -> Unit,
+    reportMonth: Pair<String, String>?,
+    onReportShown: () -> Unit,
+    onUndo: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var accountFilter by rememberSaveable { mutableStateOf("") }
@@ -222,6 +268,19 @@ private fun Overview(
     if (accountFilter.isNotEmpty() && finance.accounts.none { it.name == accountFilter }) accountFilter = ""
     if (categoryFilter.isNotEmpty() && finance.transactions.none { it.category == categoryFilter }) categoryFilter = ""
     fun refilter() { shown = settings.financePageSize }
+    val listState = rememberLazyListState()
+    LaunchedEffect(reportMonth) {
+        val (month, account) = reportMonth ?: return@LaunchedEffect
+        query = ""; categoryFilter = ""; accountFilter = account
+        from = "$month-01"; until = YearMonth.parse(month).atEndOfMonth().toString()
+        refilter()
+        listState.scrollToItem(2)
+        onReportShown()
+    }
+    fun toggle(row: Transaction) {
+        val entries = transactionSelection(finance, setOf(row.id))
+        onSelect(if (row.id in selected) selected - entries else selected + entries)
+    }
 
     val totals = balances(finance)
     val needle = query.trim().lowercase()
@@ -239,7 +298,17 @@ private fun Overview(
     val activeFilters = listOf(accountFilter, categoryFilter, from, until).count { it.isNotEmpty() }
     val busy = vm.busy
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    if (selected.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onSelect(emptySet()) }) { Icon(Icons.Default.Close, contentDescription = "Clear selection") }
+            Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onSelect(selected + transactionSelection(finance, rows.mapTo(HashSet()) { it.id })) }, enabled = rows.any { it.id !in selected }) { Text("Select all") }
+            IconButton(onClick = onBulkEdit, enabled = !busy) { Icon(Icons.Default.Edit, contentDescription = "Edit selected transactions") }
+            IconButton(onClick = onBulkDelete, enabled = !busy) { Icon(Icons.Default.Delete, contentDescription = "Delete selected transactions") }
+        }
+    }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         item {
             Column(
                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp)).padding(vertical = 20.dp),
@@ -383,7 +452,7 @@ private fun Overview(
                 FieldGroup {
                     dayRows.forEachIndexed { index, row ->
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        TransactionRow(row, format, compact) { onRow(row) }
+                        TransactionRow(row, format, compact, selected = row.id in selected, onLongClick = { toggle(row) }) { if (selected.isEmpty()) onRow(row) else toggle(row) }
                     }
                 }
             }
@@ -402,6 +471,18 @@ private fun Overview(
             )
         }
     }
+    if (vm.deleted.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (vm.statusIsError) vm.status else "Deleted ${vm.deleted.size} ${if (vm.deleted.size == 1) "entry" else "entries"}",
+                style = MaterialTheme.typography.bodyMedium, color = if (vm.statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            TextButton(onClick = onUndo, enabled = !busy) { Text("Undo") }
+            IconButton(onClick = vm::dismissUndo, enabled = !busy) { Icon(Icons.Default.Close, contentDescription = "Dismiss undo") }
+        }
+    }
+    }
 
     if (filtersOpen) {
         FilterSheet(
@@ -412,14 +493,18 @@ private fun Overview(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TransactionRow(row: Transaction, format: (Long) -> String, compact: Boolean, onClick: () -> Unit) {
+private fun TransactionRow(row: Transaction, format: (Long) -> String, compact: Boolean, selected: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Transaction actions", onClick = onClick)
+        Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).semantics { this.selected = selected }
+            .combinedClickable(role = Role.Button, onClickLabel = "Transaction actions", onLongClickLabel = "Select transaction", onLongClick = onLongClick, onClick = onClick)
             .heightIn(min = if (compact) 64.dp else 76.dp).padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (row.transferId != null) {
+        if (selected) {
+            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+        } else if (row.transferId != null) {
             Box(Modifier.size(38.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(19.dp)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
@@ -470,6 +555,7 @@ private fun RowActions(row: Transaction, settings: Settings, format: (Long) -> S
             }
             action(Icons.Default.Edit, "Edit", "edit")
             action(Icons.Default.ContentCopy, "Repeat today", "repeat")
+            action(Icons.Default.Check, "Select", "select")
             action(Icons.Default.Delete, "Delete", "delete", MaterialTheme.colorScheme.error)
         }
     }

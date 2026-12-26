@@ -7,7 +7,7 @@ import { mockIPC } from '@tauri-apps/api/mocks';
 import { money, balances, saveTransaction, removeTransaction, validateFinanceFile } from '../src/finance/model.ts';
 import { budgetProgress, saveBudget, removeBudget, validateBudgets } from '../src/finance/budgets.ts';
 import { monthlyReports, monthRange } from '../src/finance/reports.ts';
-import { transactionSelection, updateTransactions, removeTransactions } from '../src/finance/bulk.ts';
+import { transactionSelection, updateTransactions, removeTransactions, restoreTransactions } from '../src/finance/bulk.ts';
 import { diffFinance, parseLogs, replayFinance, batchLine } from '../src/finance/log.ts';
 import { importWorkbook, exportWorkbook } from '../src/finance/excel.ts';
 import { categoryCatalog, addCategory, renameCategory, mergeCategories, deleteCategory, registerCategory } from '../src/finance/categories.ts';
@@ -149,9 +149,24 @@ test('bulk changes preserve IDs, amounts and linked transfer pairs and reject un
   assert.throws(() => updateTransactions(archived, ids, { account: 'Savings' }), /active account/);
   assert.deepEqual(removeTransactions(source, ids).transactions, source.transactions.filter(row => row.id !== expense.id));
 });
+test('undoing a deletion restores only the deleted entries and matches a reload', async () => {
+  const source = saveTransaction(await importWorkbook(fixture(), 'synthetic.xlsx'), transaction({ id: 'out' }), 'Savings');
+  const without = removeTransactions(source, new Set(['out'])), rows = source.transactions.filter(row => row.transferId);
+  const synced = saveTransaction(without, transaction({ id: 'later', cents: -7 }));
+  const restored = restoreTransactions(synced, rows);
+  assert.deepEqual(restored.transactions, [...synced.transactions, ...rows]);
+  assert.deepEqual(balances(restored), balances(saveTransaction(source, transaction({ id: 'later', cents: -7 }))));
+  const plain = value => JSON.parse(JSON.stringify({ ...value, template: undefined }));
+  const states = [undefined, source, without, synced, restored].map(value => value && { data: plain(value), templateSha256: '' });
+  const batches = states.slice(1).map((state, index) => ({ v: 1, ts: index + 1, dev: 'a', seq: index + 1, ops: diffFinance(states[index], state.data, '') }));
+  assert.deepEqual(plain(replayFinance(batches).data.transactions), plain(restored.transactions));
+  assert.throws(() => restoreTransactions(source, rows), /already back/);
+  assert.throws(() => restoreTransactions({ ...without, transactions: [...without.transactions, rows[0]] }, rows), /One side/);
+  assert.throws(() => restoreTransactions({ ...without, accounts: without.accounts.filter(account => account.name !== 'Savings') }, rows), /“Savings” no longer exists/);
+});
 test('money uses exact minor units and rejects unsupported precision', () => {
-  assert.equal(money('0.10'), 10); assert.equal(money('-123.45'), -12345);
-  for (const value of ['1.234','NaN','1e5','', '9007199254740991']) assert.throws(() => money(value));
+  assert.equal(money('0.10'), 10); assert.equal(money('-123.45'), -12345); assert.equal(money('12,50'), 1250);
+  for (const value of ['1.234','1,234','1,2.3','NaN','1e5','', '9007199254740991']) assert.throws(() => money(value));
 });
 test('transfers are balanced and editing/deleting updates both entries', async () => {
   const source = await importWorkbook(fixture(),'test.xlsx');

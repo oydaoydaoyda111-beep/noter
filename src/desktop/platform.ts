@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Finance } from '../finance/model';
-import { batchLine, diffFinance, parseLogs, replayFinance, type FinanceData, type FinanceOp, type LogFile } from '../finance/log.ts';
+import { batchLine, compactLog, diffFinance, parseLogs, replayFinance, type FinanceData, type FinanceOp, type LogFile } from '../finance/log.ts';
 export const desktop = isTauri();
 export let workspacePath = '';
 let revision = '', financeRevision = '';
@@ -14,6 +14,11 @@ export interface WorkspaceSnapshot { workspace: unknown; revision: string; path:
 export async function readWorkspaceSnapshot() { return invoke<WorkspaceSnapshot>('load_workspace'); }
 export function adoptWorkspaceSnapshot(loaded: WorkspaceSnapshot) { revision = loaded.revision; workspacePath = loaded.path; workspaceBase = JSON.parse(JSON.stringify(loaded.workspace)); }
 export async function loadWorkspaceFile() { const loaded = await readWorkspaceSnapshot(); adoptWorkspaceSnapshot(loaded); return loaded.workspace; }
+/** Files listed in the workspace metadata that are not in the folder, for example because they are still syncing. */
+export function missingFiles() { return invoke<string[]>('missing_workspace_files').catch((): string[] => []); }
+export function acceptMissingFiles(paths: string[]) { return invoke<void>('accept_missing_files', { paths }); }
+/** Deletes trash and recovery copies older than 30 days. */
+export function pruneBackups() { return invoke<void>('prune_backups'); }
 export async function workspaceChanged(force = false) { return revision !== await invoke<string>('workspace_revision', { force }); }
 export interface PreservedEdits { snapshot: string; folder: string | null; notes: number }
 export async function preserveWorkspaceEdits(workspace: unknown) {
@@ -95,6 +100,11 @@ export async function loadFinanceFile() {
   if (!state) { financeNeedsReload = false; return undefined; }
   if (state.templateSha256 !== templateSha256) throw new Error('Finance workbook is still syncing or was changed independently. Wait for Syncthing to finish and reload.');
   financeBase = { ...state, template };
+  const compacted = compactLog(loaded.logs, parsed, loaded.device);
+  if (compacted) try {
+    financeOwnLog = await invoke<string>('compact_finance', { text: compacted.text, expectedOwnLog: financeOwnLog });
+    financeSeq = compacted.seq;
+  } catch { /* The log stays usable; the next load tries again. If the file did change, saving asks for a reload. */ }
   financeNeedsReload = false;
   return { ...state.data, template };
 }

@@ -14,10 +14,13 @@ import app.noter.model.Settings
 import app.noter.model.Workspace
 import app.noter.model.WorkspaceOps
 import app.noter.model.NoteDatabase
+import app.noter.model.NoteResolver
 import app.noter.model.databaseMarkdown
+import app.noter.storage.MissingFilesException
 import app.noter.storage.Saf
 import app.noter.storage.SyncConflictException
 import app.noter.storage.Vault
+import app.noter.widget.NoteWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +46,10 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     private var savedWorkspace = Workspace()
     private var saveJob: Job? = null
     private var pollJob: Job? = null
+    private var pendingWidgetNote: String? = null
+    private var attemptedUri: Uri? = null
+    private var saveFailed = false
+    private var waitingFor: List<String>? = null
 
     var screen by mutableStateOf(Screen.Loading); private set
     var workspace by mutableStateOf(Workspace()); private set
@@ -51,11 +58,16 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     var folderName by mutableStateOf(""); private set
     var treeUri by mutableStateOf<Uri?>(null); private set
     var section by mutableStateOf("notes"); private set
+    /** Set when a widget opened a note; the UI then closes whatever covers the editor. */
+    var openedFromWidget by mutableStateOf(false); private set
     var recovering by mutableStateOf(false); private set
     var recoveryNotice by mutableStateOf<String?>(null); private set
 
     /** Set when disk changed under unsaved edits; the user chooses between reloading and keeping the edits. */
     var conflict by mutableStateOf<String?>(null); private set
+
+    /** Files the workspace lists that are not in the folder; the user can wait for them or open without them. */
+    var missingFiles by mutableStateOf<List<String>>(emptyList()); private set
 
     private val dirty get() = version != savedVersion
 
@@ -90,8 +102,11 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun openFolder(uri: Uri, showLoading: Boolean = true, keepEdits: Boolean = false) {
+    private fun openFolder(uri: Uri, showLoading: Boolean = true, keepEdits: Boolean = false, accepted: List<String> = emptyList()) {
         if (recovering) return
+        attemptedUri = uri
+        // A background check keeps the open dialog until it knows whether the files arrived.
+        if (showLoading || keepEdits || accepted.isNotEmpty()) missingFiles = emptyList()
         if (keepEdits) recovering = true
         if (showLoading) screen = Screen.Loading
         viewModelScope.launch {
@@ -105,7 +120,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                         if (keepEdits) preserved = (vault ?: throw IllegalStateException("Open your workspace first.")).preserveEdits(snapshot, base)
                         val application = getApplication<Application>()
                         val vault = Vault(Saf(application.contentResolver, uri, application.filesDir), java.io.File(application.filesDir, "note-cache"))
-                        vault to vault.load()
+                        vault to vault.load(accepted)
                     }
                     if (version != snapshotVersion) {
                         failure = "More edits arrived during reload. They are still here; review synced changes again when you finish editing."
@@ -127,7 +142,11 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                     version = 0
                     savedVersion = 0
                     conflict = null
+                    waitingFor = null
+                    missingFiles = emptyList()
                     if (showLoading) {
+                        val target = opened.first
+                        viewModelScope.launch(Dispatchers.IO) { runCatching { target.pruneBackups() } }
                         recoveryNotice = null
                         val startup = workspace.settings.startupSection
                         section = if (startup == "last") preferences.getString(SECTION_KEY, "notes") ?: "notes" else startup
@@ -135,8 +154,13 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                     treeUri = uri
                     preferences.edit().putString(TREE_KEY, uri.toString()).apply()
                     screen = Screen.Ready
+                    pendingWidgetNote?.let(::openFromWidget)
+                    refreshWidgets(next)
                 } catch (problem: Exception) {
-                    failure = problem.message ?: "Could not open the workspace folder."
+                    // Files that arrive while the user waits only shorten the list, so the dialog returns only for other files.
+                    missingFiles = (problem as? MissingFilesException)?.paths?.takeIf { showLoading || waitingFor?.containsAll(it) != true }.orEmpty()
+                    // While notes are open, missing files have their own dialog.
+                    if (showLoading || problem !is MissingFilesException) failure = problem.message ?: "Could not open the workspace folder."
                     if (showLoading) screen = Screen.Failed
                 } finally {
                     preserved?.let { recoveryNotice = "Your edits were saved ${it.folder?.let { folder -> "in $folder and " }.orEmpty()}in ${it.snapshot}." }
@@ -152,12 +176,24 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
             conflict = "Keep your unsaved edits before loading synced files."
             return
         }
-        val saved = preferences.getString(TREE_KEY, null) ?: return
-        openFolder(Uri.parse(saved), showLoading = false)
+        waitingFor = null
+        val uri = (if (screen == Screen.Failed) attemptedUri else null) ?: Uri.parse(preferences.getString(TREE_KEY, null) ?: return)
+        openFolder(uri, showLoading = screen == Screen.Failed)
+    }
+
+    fun openWithoutMissingFiles() {
+        val uri = attemptedUri ?: return
+        openFolder(uri, showLoading = screen == Screen.Failed, keepEdits = dirty && screen == Screen.Ready, accepted = missingFiles)
+    }
+
+    fun waitForMissingFiles() {
+        waitingFor = missingFiles
+        missingFiles = emptyList()
     }
 
     fun keepEditsAndReload() {
         val uri = treeUri ?: return
+        waitingFor = null
         openFolder(uri, showLoading = false, keepEdits = true)
     }
 
@@ -189,13 +225,26 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
                     revision = withContext(Dispatchers.IO) { target.save(snapshot, revision, base) }
                     savedVersion = snapshotVersion
                     savedWorkspace = snapshot
+                    saveFailed = false
+                    refreshWidgets(snapshot)
                 } catch (problem: SyncConflictException) {
                     conflict = problem.message
                 } catch (problem: Exception) {
-                    failure = problem.message ?: "Could not save."
+                    if (!saveFailed) failure = problem.message ?: "Could not save."
+                    saveFailed = true
+                    // Full storage or a disconnected provider can recover without another edit.
+                    saveJob = viewModelScope.launch {
+                        delay(SAVE_RETRY_MS)
+                        flush()
+                    }
                 }
             }
         }
+    }
+
+    private suspend fun refreshWidgets(snapshot: Workspace) = withContext(Dispatchers.Default) {
+        // The workspace is already loaded or saved; a widget problem must not be reported as a storage failure.
+        runCatching { NoteWidget.refresh(getApplication(), snapshot) }
     }
 
     fun flushNow() {
@@ -237,7 +286,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         } catch (_: Exception) {
             false
         }
-        if (changed && !dirty && !lock.isLocked) reload()
+        if (changed && !dirty && !lock.isLocked) treeUri?.let { openFolder(it, showLoading = false) }
     }
 
     fun showSection(name: String) {
@@ -254,9 +303,34 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         WorkspaceOps.edit(workspace, id, databaseMarkdown(NoteDatabase.create(name)))
     }
     fun createFolder(name: String, parentId: String?) = change { WorkspaceOps.addFolder(it, name, parentId) }
-    fun rename(id: String, name: String) = change { WorkspaceOps.rename(it, id, name) }
+    fun rename(id: String, name: String) = changeTree { WorkspaceOps.rename(it, id, name) }
+    fun move(id: String, parentId: String?) = changeTree { WorkspaceOps.move(it, id, parentId) }
+
+    /** Renames and moves can update links in the open note, which the editor must then show. */
+    private fun changeTree(transform: (Workspace) -> Workspace) {
+        fun text() = (workspace.nodes[workspace.activeNoteId] as? Note)?.markdown
+        val before = text()
+        change(transform)
+        if (text() != before) loadGeneration++
+    }
+
+    /** Opens the note a `[[link]]` points to, or creates it, as on desktop. */
+    fun openLink(target: String) {
+        val id = NoteResolver(workspace.nodes).find(target)?.id
+        if (id != null) openNote(id)
+        else target.substringBefore('#').substringAfterLast('/').trim().takeIf { it.isNotEmpty() }?.let { createNote(it, null) }
+    }
     fun delete(id: String) = change { WorkspaceOps.delete(it, id) }
     fun openNote(id: String) = view { WorkspaceOps.open(it, id) }
+    fun openFromWidget(id: String) {
+        // The workspace may still be loading after a cold start; openFolder opens the note when it is ready.
+        pendingWidgetNote = id.takeIf { screen != Screen.Ready }
+        if (screen != Screen.Ready) return
+        openedFromWidget = true
+        showSection("notes")
+        if (workspace.nodes[id] is Note) openNote(id) else failure = "This note is not in the workspace."
+    }
+    fun widgetOpenHandled() { openedFromWidget = false }
     fun selectTab(id: String) = view { WorkspaceOps.select(it, id) }
     fun closeTab(id: String) = view { WorkspaceOps.close(it, id) }
     fun toggleFolder(id: String) = view { WorkspaceOps.toggleFolder(it, id) }
@@ -298,6 +372,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
         const val TREE_KEY = "workspaceTree"
         const val SECTION_KEY = "section"
         const val VIEW_KEY = "view:"
-        const val POLL_MS = 5000L
+        const val POLL_MS = 15_000L
+        const val SAVE_RETRY_MS = 15_000L
     }
 }

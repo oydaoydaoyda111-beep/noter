@@ -26,7 +26,13 @@ import java.util.concurrent.Executors
 class VaultException(message: String) : Exception(message)
 
 /** Files changed outside Noter; the caller must reload before saving. */
-class SyncConflictException(message: String) : Exception(message)
+open class SyncConflictException(message: String) : Exception(message)
+
+/** Files listed in the workspace metadata that are not in the folder; the user can wait for them or open without them. */
+class MissingFilesException(val paths: List<String>) : SyncConflictException(
+    (if (paths.size == 1) "A file is" else "${paths.size} files are") + " missing from this workspace. If Syncthing is still running, wait for it to finish.\n\n" +
+        paths.take(8).joinToString("\n") + (if (paths.size > 8) "\nand ${paths.size - 8} more" else ""),
+)
 
 private const val MAX_NOTE = 10_000_000L
 private const val MAX_TOTAL = 100_000_000L
@@ -43,7 +49,10 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
     data class PreservedEdits(val snapshot: String, val folder: String?, val notes: Int)
 
     private class Manifest(val workspace: JSONObject, val paths: Map<String, String>, val bytes: ByteArray)
-    private class Snapshot(val disk: TreeMap<String, Entry>, val contents: TreeMap<String, String?>, val manifest: Manifest)
+    /** [encoded] holds the file bytes of notes that are not plain UTF-8, because their text alone cannot verify the file. */
+    private class Snapshot(
+        val disk: TreeMap<String, Entry>, val contents: TreeMap<String, String?>, val manifest: Manifest, val encoded: Map<String, ByteArray> = emptyMap(),
+    )
     private class CachedNote(val doc: String, val size: Long, val modified: Long, val text: String) {
         fun matches(entry: Entry) = entry.modified > 0 && entry.doc == doc && entry.size == size && entry.modified == modified
     }
@@ -51,6 +60,9 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
     private companion object {
         const val BACKUP_INTERVAL_NS = 600_000_000_000L
         const val READ_THREADS = 4
+        const val AUDIT_INTERVAL_NS = 600_000_000_000L
+        const val BACKUP_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
+        val BACKUP_NAME = Regex("(\\d+)-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
         val recentBackups = HashMap<String, Long>()
     }
 
@@ -67,7 +79,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         return try {
             val notes = JSONObject(file.readText())
             notes.keys().asSequence().associateWith { path ->
-                notes.getJSONObject(path).let { CachedNote(it.getString("doc"), it.getLong("size"), it.getLong("modified"), it.getString("text")) }
+                notes.getJSONObject(path).let { CachedNote(it.getString("doc"), it.getLong("size"), it.getLong("modified"), it.getString("text").removePrefix("\uFEFF")) }
             }
         } catch (_: Exception) {
             file.delete()
@@ -122,7 +134,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         if (entry.isDir) throw VaultException("Workspace metadata is a folder. Your files have been kept.")
         val bytes = saf.read(entry.doc)
         try {
-            val root = strictJsonObject(decode(bytes))
+            val root = strictJsonObject(decode(bytes, MANIFEST))
             val workspace = root.getJSONObject("workspace")
             if ((workspace.opt("version") as? Number)?.toDouble() != 1.0) {
                 throw VaultException("This workspace version is not supported. Your files have been kept.")
@@ -214,16 +226,18 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
     ): Snapshot {
         val read = readNotes(disk.filter { (path, entry) -> !entry.isDir && cache[path]?.matches(entry) != true }.toList())
         val contents = TreeMap<String, String?>()
+        val encoded = HashMap<String, ByteArray>()
         var total = 0L
         for ((path, entry) in disk) {
             if (entry.isDir) contents[path] = null else {
                 val bytes = read[path]
                 total += bytes?.size?.toLong() ?: entry.size
                 if (total > MAX_TOTAL) throw VaultException("Choose a workspace with less than 100 MB of Markdown content.")
-                contents[path] = if (bytes != null) decode(bytes) else cache.getValue(path).text
+                contents[path] = if (bytes != null) decode(bytes, path) else cache.getValue(path).text
+                if (bytes != null && byteOrderMark(bytes) != null) encoded[path] = bytes
             }
         }
-        return Snapshot(disk, contents, manifest)
+        return Snapshot(disk, contents, manifest, encoded)
     }
 
     /** The last verified folder contents, so text-only saves can update the revision without rereading every note. */
@@ -274,7 +288,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         val disk = scan()
         val manifest = readManifest()
         val hint = metadataRevision(disk, manifest.bytes)
-        if (!force && hint == pollingMetadata && System.nanoTime() - lastFullCheck < 60_000_000_000L) {
+        if (!force && hint == pollingMetadata && System.nanoTime() - lastFullCheck < AUDIT_INTERVAL_NS) {
             pollingRevision?.let { return it }
         }
         val current = snapshot(disk, manifest)
@@ -283,11 +297,26 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         return value
     }
 
-    private fun decode(bytes: ByteArray): String = try {
-        Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes)).toString()
+    private fun byteOrderMark(bytes: ByteArray): Pair<Int, java.nio.charset.Charset>? {
+        fun starts(vararg mark: Int) = bytes.size >= mark.size && mark.indices.all { bytes[it] == mark[it].toByte() }
+        return when {
+            starts(0xEF, 0xBB, 0xBF) -> 3 to Charsets.UTF_8
+            starts(0xFF, 0xFE) -> 2 to Charsets.UTF_16LE
+            starts(0xFE, 0xFF) -> 2 to Charsets.UTF_16BE
+            else -> null
+        }
+    }
+
+    /**
+     * Text from UTF-8 (optionally with a BOM) or BOM-marked UTF-16, which Windows tools often write. Unchanged notes keep
+     * their original bytes; edited notes are saved as UTF-8 without a BOM, as on desktop.
+     */
+    private fun decode(bytes: ByteArray, path: String): String = try {
+        val (skip, charset) = byteOrderMark(bytes) ?: (0 to Charsets.UTF_8)
+        charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes, skip, bytes.size - skip)).toString()
     } catch (_: CharacterCodingException) {
-        throw VaultException("A Markdown file could not be read as UTF-8. Your files have been kept.")
+        throw VaultException("“$path” is not UTF-8 or UTF-16 text. Convert it or move it outside the workspace. Your files have been kept.")
     }
 
     private fun ordered(previous: JSONArray?, current: List<String>): List<String> {
@@ -334,7 +363,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
             .put("collapsedFolders", JSONArray(workspace.collapsedFolders))
         if (previous != null && previous.workspace.length() > 0) keepPublishedView(metadata, previous.workspace, workspace)
         val result = JSONObject().put("workspace", metadata).put("paths", JSONObject(paths))
-        if (previous != null && previous.bytes.isNotEmpty() && sameJson(result, JSONObject(decode(previous.bytes)))) {
+        if (previous != null && previous.bytes.isNotEmpty() && sameJson(result, JSONObject(decode(previous.bytes, MANIFEST)))) {
             return previous.bytes
         }
         return result.toString(2).toByteArray()
@@ -392,13 +421,31 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
 
     private fun rememberBackup(path: String) = synchronized(recentBackups) { recentBackups["${saf.rootDoc}/$path"] = System.nanoTime() }
 
-    fun load(): Loaded {
+    /** Removes note copies in `.noter/trash` and `.noter/recovery` made more than 30 days ago; Finance copies are single files and stay. */
+    fun pruneBackups() {
+        val limit = System.currentTimeMillis() - BACKUP_RETENTION_MS
+        for (folder in listOf(".noter/trash", ".noter/recovery")) {
+            val entry = saf.resolve(folder)?.takeIf { it.isDir } ?: continue
+            for (copy in saf.list(entry.doc)) {
+                val created = BACKUP_NAME.matchEntire(copy.name)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+                // A copy that cannot be removed now is removed the next time the workspace opens.
+                if (copy.isDir && created < limit) runCatching { saf.delete(copy.doc) }
+            }
+        }
+    }
+
+    /** Loads the workspace and drops the [accepted] missing files from its metadata; other missing files still stop loading. */
+    fun load(accepted: Collection<String> = emptyList()): Loaded {
         val cache = readCache()
         val initial = snapshot(cache = cache)
         val disk = initial.disk
         val previous = initial.manifest
         val before = revisionOf(initial.contents, previous.bytes)
+        val present = disk.keys.mapTo(HashSet()) { it.lowercase() }
+        val missing = previous.paths.values.filter { it.lowercase() !in present }.sorted()
+        if (missing.any { it !in accepted }) throw MissingFilesException(missing)
         for ((id, path) in previous.paths) {
+            if (path in missing) continue
             val entry = disk[path]
             val folder = previous.workspace.getJSONObject("nodes").getJSONObject(id).getString("type") == "folder"
             if (entry == null || entry.isDir != folder) {
@@ -586,30 +633,30 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         val manifest = readManifest()
         val published = manifest.workspace.optJSONObject("nodes")
         val writes = TreeMap<String, String>()
-        val current = HashMap<String, String>()
+        val current = HashMap<String, ByteArray>()
         for (note in workspace.nodes.values.filterIsInstance<Note>()) {
             val before = (base.nodes[note.id] as? Note)?.markdown
             if (note.markdown == before) continue
             if (note.markdown.toByteArray().size > MAX_NOTE) throw VaultException("Keep each note below 10 MB.")
             val path = manifest.paths[note.id]?.takeIf { published?.optJSONObject(note.id)?.optString("type") == "note" } ?: throw conflict(note)
             val entry = saf.resolve(path)?.takeIf { !it.isDir } ?: throw conflict(note)
-            val text = decode(saf.read(entry.doc, MAX_NOTE))
-            if (text != before) throw conflict(note)
+            val bytes = saf.read(entry.doc, MAX_NOTE)
+            if (decode(bytes, path) != before) throw conflict(note)
             writes[path] = note.markdown
-            current[path] = text
+            current[path] = bytes
         }
         val trash = ".noter/trash/${System.currentTimeMillis()}-${UUID.randomUUID()}"
         for ((path, text) in writes) {
             val old = current.getValue(path)
             if (!backupIsRecent(path)) {
-                saf.writeAtomic("$trash/$path", old.toByteArray(), mustBeAbsent = true)
+                saf.writeAtomic("$trash/$path", old, mustBeAbsent = true)
                 rememberBackup(path)
             }
-            saf.writeAtomic(path, text.toByteArray(), old.toByteArray())
+            saf.writeAtomic(path, text.toByteArray(), old)
         }
         var publishedBytes = manifest.bytes
         if (workspace.settings != base.settings && manifest.bytes.isNotEmpty()) {
-            val root = JSONObject(decode(manifest.bytes))
+            val root = JSONObject(decode(manifest.bytes, MANIFEST))
             root.getJSONObject("workspace").put("settings", workspace.settings.toJson())
             publishedBytes = root.toString(2).toByteArray()
             saf.writeAtomic(MANIFEST, publishedBytes, manifest.bytes)
@@ -699,7 +746,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
                     val old = initial.contents[relative]
                     if (old != node.markdown) {
                         checkManifest(previous.bytes)
-                        saf.writeAtomic(relative, node.markdown.toByteArray(), old?.toByteArray(), relative !in disk)
+                        saf.writeAtomic(relative, node.markdown.toByteArray(), initial.encoded[relative] ?: old?.toByteArray(), relative !in disk)
                     }
                     intended[relative] = node.markdown
                 }
@@ -712,7 +759,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
             checkManifest(bytes)
             val entry = saf.resolve(old) ?: continue
             val wasFolder = disk[old]?.isDir
-            if (wasFolder != entry.isDir || (!entry.isDir && decode(saf.read(entry.doc, MAX_NOTE)) != initial.contents[old])) {
+            if (wasFolder != entry.isDir || (!entry.isDir && decode(saf.read(entry.doc, MAX_NOTE), old) != initial.contents[old])) {
                 throw SyncConflictException("An old note changed while saving. Both versions have been kept; reload before saving again.")
             }
             // SAF deletes folders recursively, so only remove folders that are already empty.

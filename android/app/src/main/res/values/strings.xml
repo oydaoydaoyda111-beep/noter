@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Noter</string>
+    <string name="widget_label">Note</string>
+    <string name="widget_description">Keep a note on your home screen and tap to open it.</string>
+    <string name="widget_empty">Choose a note to keep here.</string>
+    <string name="widget_blank_note">Empty note</string>
+    <string name="widget_missing">This note is not in the workspace.</string>
 </resources>

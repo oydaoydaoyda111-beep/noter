@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Finance is stored as one append-only log per device in .noter/finance/log-<device>.jsonl.
-// Each device appends only to its own file, reducing competing writes during normal sync.
+// Each device writes only to its own file, reducing competing writes during normal sync.
 // Every line is one batch of changes; replaying all batches ordered by (ts, dev, seq) gives
 // the current data, with the latest change winning for each transaction or setting.
 // The desktop client implements the same format in src/finance/log.ts; keep both in step.
@@ -186,6 +186,47 @@ fun diffFinance(base: FinanceState?, next: Finance, templateSha256: String): Lis
     }
     for (id in previous.keys) if (id !in current) ops += JSONObject().put("k", "tx").put("id", id).put("tx", JSONObject.NULL)
     return ops
+}
+
+/**
+ * This device's log and its last sequence without the changes that its own later changes replaced, or null when it is
+ * small, would shrink by less than half, or would replay differently. Same rules as desktop's compactLog.
+ */
+fun compactLog(files: List<LogFile>, parsed: ParsedLogs, device: String, minimum: Int = 256_000): Pair<String, Long>? {
+    val own = files.firstOrNull { it.name == "log-$device.jsonl" } ?: return null
+    if (own.text.length < minimum || !own.text.endsWith('\n')) return null
+    if (own.text.lineSequence().any { it.isNotBlank() && "\"dev\":${JSONObject.quote(device)}" !in it }) return null
+    val ordered = parsed.batches.filter { it.dev == device }.sortedWith(compareBy<Batch> { it.ts }.thenBy { it.seq })
+    // A transaction keeps its first version, which sets its place in the ledger, its last deletion and its last version.
+    val kept = HashMap<String, JSONObject>()
+    for (batch in ordered) for (op in batch.ops) when (op.opt("k")) {
+        "reset" -> { kept.clear(); kept["reset"] = op }
+        "meta" -> kept["meta ${op.getString("key")}"] = op
+        else -> {
+            val id = op.getString("id")
+            if (op.opt("tx") !is JSONObject) { kept.remove("first $id"); kept["deleted $id"] = op } else kept.putIfAbsent("first $id", op)
+            kept["last $id"] = op
+        }
+    }
+    val keep = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<JSONObject, Boolean>()).apply { addAll(kept.values) }
+    var next = parsed.seq
+    val text = buildString {
+        for (batch in ordered) {
+            val ops = batch.ops.filter { it in keep }
+            if (ops.isEmpty()) continue
+            // A shortened batch gets a new number, so an old copy of this log can never conflict with it.
+            val seq = if (ops.size == batch.ops.size) batch.seq else ++next
+            append(JSONObject().put("v", 1).put("ts", batch.ts).put("dev", device).put("seq", seq).put("ops", JSONArray(ops)).toString()).append('\n')
+        }
+    }
+    if (text.length > own.text.length / 2 || next > MAX_SAFE) return null
+    val before = replayFinance(parsed.batches)
+    val after = replayFinance(parseLogs(files.map { if (it === own) LogFile(own.name, text) else it }, device).batches)
+    val same = before != null && after != null && before.templateSha256 == after.templateSha256 && before.finance.sourceName == after.finance.sourceName &&
+        before.finance.accounts == after.finance.accounts && before.finance.transactions == after.finance.transactions &&
+        before.finance.categories == after.finance.categories && before.finance.categoryDefinitions == after.finance.categoryDefinitions &&
+        before.finance.defaults == after.finance.defaults && before.finance.budgets == after.finance.budgets
+    return if (same) text to next else null
 }
 
 fun batchLine(device: String, clock: Long, seq: Long, ops: List<JSONObject>): Pair<String, Long> {

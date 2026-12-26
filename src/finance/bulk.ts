@@ -37,6 +37,18 @@ export function updateTransactions(finance: Finance, ids: Set<string>, patch: Tr
   return patch.category ? registerCategory(next, patch.category, patch.subcategory) : next;
 }
 
+/** Puts deleted entries back without touching anything that changed since. They go last, where replaying the log puts them. */
+export function restoreTransactions(finance: Finance, rows: Transaction[]): Finance {
+  const present = new Set(finance.transactions.map(row => row.id));
+  const missing = rows.filter(row => !present.has(row.id));
+  if (!missing.length) throw new Error('These entries are already back.');
+  const split = new Set(rows.filter(row => row.transferId && present.has(row.id)).map(row => row.transferId));
+  if (missing.some(row => split.has(row.transferId))) throw new Error('One side of a deleted transfer came back from another device. Nothing was restored.');
+  const account = missing.find(row => !finance.accounts.some(item => item.name === row.account))?.account;
+  if (account !== undefined) throw new Error(`The account “${account}” no longer exists. Add it again, then undo.`);
+  return { ...finance, transactions: [...finance.transactions, ...missing] };
+}
+
 export function removeTransactions(finance: Finance, ids: Set<string>): Finance {
   const selected = selectedIds(finance, ids);
   return { ...finance, transactions: finance.transactions.filter(row => !selected.has(row.id)) };

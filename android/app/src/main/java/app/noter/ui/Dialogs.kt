@@ -62,6 +62,27 @@ fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (Stri
     LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
+/** Lists the folders a note or folder can move to; a tap moves it. */
+@Composable
+fun MoveDialog(name: String, targets: List<Pair<String?, String>>, onMove: (String?) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text("Move \"$name\"", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (targets.isEmpty()) Text("There is no other folder. Create one first.", style = MaterialTheme.typography.bodyMedium)
+                for ((id, path) in targets) {
+                    TextButton(onClick = { onMove(id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.small) {
+                        Text(path, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
+    )
+}
+
 @Composable
 fun MessageDialog(
     title: String, message: String, confirm: String, dismiss: String?,

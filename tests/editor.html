@@ -102,6 +102,38 @@ try {
   key('b', { ctrlKey: true }); insert('bold'); key('b', { ctrlKey: true }); insert(' plain');
   equal(editor.markdown, 'Start **bold** plain', 'ending bold preserves existing formatting');
   equal(key('b', { ctrlKey: true, altKey: true }).defaultPrevented, false, 'AltGr is not a formatting shortcut');
+
+  // Saving must not rewrite Markdown the user did not touch, and an edit must not disturb other blocks.
+  const F = String.fromCharCode(96).repeat(3);
+  const samples = {
+    frontmatter: '---\ntitle: Plan\ntags: [a, b]\n---\n\nText', heading: '#### Fourth level', tag: 'Some #tag and a_b_c',
+    callout: '> [!note] Title\n> Body #tag', relative: '[Doc](../files/My_doc.md "Read me")', url: 'https://example.com/a_b_c and <https://x.y>',
+    footnote: 'Text[^1]\n\n[^1]: Note', tildes: '~~~js title=x\nconst a = 1;\n~~~', info: F + 'js {1,2}\nconst a = 1;\n' + F,
+    indented: '    indented code\n\n    second', html: '<div class="x">Hi</div>', bullets: '* one\n* two *it*', setext: 'Title\n=====\n\nText',
+    escaped: 'Keep \\*stars\\* and \\#hash', table: '|a|b|\n|--|:-:|\n|1|x\\|y|', parens: '[Wiki](https://en.wikipedia.org/wiki/A_(b))', rule: 'A\n\n***\n\nB',
+    embed: '![[picture.png]]', math: '$a_1 * b_2$', wiki: '[[Folder/Note#Part|label]]', toggle: '> [!toggle]- More\n> Inside #tag',
+  };
+  for (const [name, text] of Object.entries(samples)) {
+    editor.load('keep-' + ++note, 'First\n\n' + text + '\n\nLast'); if (name === 'frontmatter') editor.load('keep-' + ++note, text + '\n\nLast');
+    const before = name === 'frontmatter' ? text + '\n\nLast' : 'First\n\n' + text + '\n\nLast';
+    equal(editor.markdown, before, name + ' unchanged after loading');
+    root.focus(); const last = [...root.children].findLast(child => child.textContent === 'Last'); caret(last); insert(' edit');
+    equal(editor.markdown, before + ' edit', name + ' unchanged after editing another block');
+  }
+  // An edited block keeps its meaning and gains only the backslashes it needs.
+  const edited = (text, typed) => { editor.load('edit-' + ++note, text); root.focus(); caret(root.firstElementChild); insert(typed); return editor.markdown; };
+  equal(edited('See #tag, a_b and [x](y.md)', ' ok'), 'See #tag, a_b and [x](y.md) ok', 'edited text gains no backslashes');
+  equal(edited('#### Four', '!'), '#### Four!', 'edited fourth-level heading');
+  equal(edited('Not \\*bold\\* #tag', '.'), 'Not \\*bold\\* #tag.', 'needed escapes stay');
+  equal(markdownToDom('---\na: 1\n---\nText').firstElementChild.className, 'frontmatter', 'properties block');
+
+  // Undo survives switching to another note and back.
+  editor.load('tab-a', 'Alpha'); root.focus(); caret(root.firstElementChild); paste(' one');
+  const tabText = editor.markdown;
+  editor.load('tab-b', 'Beta'); equal(key('z', { ctrlKey: true }) && editor.markdown, 'Beta', 'undo stays inside its note');
+  editor.load('tab-a', tabText); key('z', { ctrlKey: true }); equal(editor.markdown, 'Alpha', 'undo after switching notes');
+  key('y', { ctrlKey: true }); equal(editor.markdown, 'Alpha one', 'redo after switching notes');
+  editor.load('tab-b', 'Beta'); editor.load('tab-a', 'Synced text'); key('z', { ctrlKey: true }); equal(editor.markdown, 'Synced text', 'changed notes start a new history');
   await pause();
   document.body.dataset.editorCheck = 'passed';
   document.getElementById('result').textContent = `${checks} editor checks passed.`;

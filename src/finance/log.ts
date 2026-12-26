@@ -1,7 +1,7 @@
 import { validateFinanceFile, type Finance, type Transaction } from './model.ts';
 
 // Finance is stored as one append-only log per device in .noter/finance/log-<device>.jsonl.
-// Each device appends only to its own file, avoiding competing writes during normal sync.
+// Each device writes only to its own file, avoiding competing writes during normal sync.
 // Every line is one batch of changes; replaying all batches ordered by (ts, dev, seq) gives
 // the current data, with the latest change winning for each transaction or setting.
 // The Android client implements the same format in FinanceLog.kt; keep both in step.
@@ -154,6 +154,40 @@ export function replayFinance(batches: FinanceBatch[]): { data: FinanceData; tem
   if (meta.categoryDefinitions) data.categoryDefinitions = meta.categoryDefinitions as Finance['categoryDefinitions'];
   if (meta.budgets !== undefined && meta.budgets !== null) data.budgets = meta.budgets as Finance['budgets'];
   return { data, templateSha256: isString(meta.templateSha256) ? meta.templateSha256 : '' };
+}
+
+/**
+ * This device's log without the changes that its own later changes replaced, or undefined when it is small, would shrink
+ * by less than half, or would replay differently. Kept operations keep their timestamps, so logs that other devices have
+ * not synced yet still merge the same way.
+ */
+export function compactLog(files: LogFile[], { batches, seq }: ParsedLogs, device: string, minimum = 256_000): { text: string; seq: number } | undefined {
+  const own = files.find(file => file.name === `log-${device}.jsonl`);
+  if (!own || own.text.length < minimum || !own.text.endsWith('\n')) return undefined;
+  if (own.text.split('\n').some(line => line.trim() && !line.includes(`"dev":${JSON.stringify(device)}`))) return undefined;
+  const ordered = batches.filter(batch => batch.dev === device).sort((a, b) => a.ts - b.ts || a.seq - b.seq);
+  // A transaction keeps its first version, which sets its place in the ledger, its last deletion and its last version.
+  const kept = new Map<string, FinanceOp>();
+  for (const batch of ordered) for (const op of batch.ops) {
+    if (op.k === 'reset') { kept.clear(); kept.set('reset', op); }
+    else if (op.k === 'meta') kept.set(`meta ${op.key}`, op);
+    else {
+      if (!op.tx) { kept.delete(`first ${op.id}`); kept.set(`deleted ${op.id}`, op); }
+      else if (!kept.has(`first ${op.id}`)) kept.set(`first ${op.id}`, op);
+      kept.set(`last ${op.id}`, op);
+    }
+  }
+  const keep = new Set(kept.values());
+  let next = seq, text = '';
+  for (const batch of ordered) {
+    const ops = batch.ops.filter(op => keep.has(op));
+    // A shortened batch gets a new number, so an old copy of this log can never conflict with it.
+    if (ops.length) text += `${JSON.stringify({ v: 1, ts: batch.ts, dev: device, seq: ops.length === batch.ops.length ? batch.seq : ++next, ops })}\n`;
+  }
+  if (text.length > own.text.length / 2 || !Number.isSafeInteger(next)) return undefined;
+  const replayed = replayFinance(parseLogs(files.map(file => file === own ? { name: own.name, text } : file), device).batches);
+  // shortcut: a rare delete/edit race between devices can change row order and stops compaction; compare without order if logs still grow.
+  return JSON.stringify(replayed) === JSON.stringify(replayFinance(batches)) ? { text, seq: next } : undefined;
 }
 
 export function batchLine(device: string, clock: number, seq: number, ops: FinanceOp[]): { line: string; ts: number } {

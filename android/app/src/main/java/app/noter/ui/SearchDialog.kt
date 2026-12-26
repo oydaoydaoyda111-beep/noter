@@ -60,27 +60,27 @@ import kotlinx.coroutines.withContext
 
 /** A separate window leaves the editor's selection and undo history mounted behind search. */
 @Composable
-fun SearchDialog(workspace: Workspace, onOpen: (String) -> Unit, onClose: () -> Unit) {
+fun SearchDialog(workspace: Workspace, onOpen: (String) -> Unit, onClose: () -> Unit, title: String = "Search notes", listAll: Boolean = false) {
     var query by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf(SearchScope.All) }
     val needle = query.trim()
     var results by remember(workspace.nodes, needle, scope) { mutableStateOf<List<NoteSearchResult>?>(null) }
     LaunchedEffect(workspace.nodes, needle, scope) {
-        results = if (needle.isEmpty()) emptyList()
+        results = if (needle.isEmpty() && !listAll) emptyList()
         else {
             delay(120)
-            withContext(Dispatchers.Default) { searchNotes(workspace.nodes, needle, scope) }
+            withContext(Dispatchers.Default) { searchNotes(workspace.nodes, needle, scope, listAll) }
         }
     }
     val focus = remember { FocusRequester() }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val keyboard = LocalSoftwareKeyboardController.current
-        LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
+        LaunchedEffect(Unit) { if (!listAll) { focus.requestFocus(); keyboard?.show() } }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { keyboard?.hide(); onClose() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search") }
-                    Text("Search notes", style = MaterialTheme.typography.titleLarge)
+                    Text(title, style = MaterialTheme.typography.titleLarge)
                 }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
@@ -102,7 +102,7 @@ fun SearchDialog(workspace: Workspace, onOpen: (String) -> Unit, onClose: () -> 
                 }
                 val matches = results
                 when {
-                    needle.isEmpty() -> SearchMessage("Find something in your workspace", "Search note names, contents, or folder paths.")
+                    needle.isEmpty() && !listAll -> SearchMessage("Find something in your workspace", "Search note names, contents, or folder paths.")
                     matches == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     matches.isEmpty() -> SearchMessage("No matching notes", "Try another word or change the scope.")
                     else -> {

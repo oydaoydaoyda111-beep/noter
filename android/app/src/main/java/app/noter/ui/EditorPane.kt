@@ -93,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -106,10 +107,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import app.noter.ui.editor.imageAt
 import app.noter.ui.editor.insertImage
+import app.noter.ui.editor.LinkTarget
+import app.noter.ui.editor.linkAt
+import app.noter.ui.editor.linkQuery
+import app.noter.ui.editor.readableText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.SolidColor
@@ -119,6 +127,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
@@ -134,7 +143,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
+import app.noter.model.Backlink
 import app.noter.model.Note
+import app.noter.model.NoteMatch
 import app.noter.model.Settings
 import app.noter.model.DatabaseBlock
 import app.noter.model.DatabaseException
@@ -144,6 +155,7 @@ import app.noter.ui.database.DatabaseDialog
 import app.noter.ui.editor.styleMarkdown
 import app.noter.ui.editor.BlockStyle
 import app.noter.ui.editor.MarkdownTransformation
+import app.noter.ui.editor.applyNoteLink
 import app.noter.ui.editor.applySlash
 import app.noter.ui.editor.handleTyping
 import app.noter.ui.editor.indentLines
@@ -162,7 +174,7 @@ private fun fontFamily(style: String): FontFamily = when (style) {
 }
 
 /** Editor text with undo/redo; typing is grouped into steps separated by short pauses. */
-private class EditorState(initial: TextFieldValue) {
+internal class EditorState(initial: TextFieldValue) {
     var value by mutableStateOf(initial); private set
     private val undoStack = ArrayDeque<TextFieldValue>()
     private val redoStack = ArrayDeque<TextFieldValue>()
@@ -203,6 +215,19 @@ private class EditorState(initial: TextFieldValue) {
     }
 }
 
+/** Undo history of recently open notes, so switching tabs keeps it; a note changed elsewhere starts again. */
+class EditorHistories {
+    private val states = LinkedHashMap<String, EditorState>()
+
+    internal fun open(note: Note): EditorState {
+        val state = states.remove(note.id)?.takeIf { it.value.text == note.markdown }?.also { it.update(it.value.copy(composition = null), step = false) }
+            ?: EditorState(TextFieldValue(note.markdown))
+        states[note.id] = state
+        if (states.size > 10) states.remove(states.keys.first())
+        return state
+    }
+}
+
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 fun EditorPane(
@@ -210,9 +235,14 @@ fun EditorPane(
     modifier: Modifier = Modifier,
     saveImage: suspend (ByteArray, String) -> String = { _, _ -> throw IllegalStateException("Images are not available here.") },
     loadImage: suspend (String) -> ByteArray = { throw IllegalStateException("Images are not available here.") },
+    histories: EditorHistories = remember { EditorHistories() },
+    openNote: (String) -> Unit = {},
+    suggestNotes: (String) -> List<NoteMatch> = { emptyList() },
+    backlinks: List<Backlink> = emptyList(),
+    openBacklink: (String) -> Unit = {},
 ) {
     // Reset only on note switch or reload from disk; resetting on every model change would move the cursor during fast typing.
-    val state = remember(note.id, loadGeneration) { EditorState(TextFieldValue(note.markdown)) }
+    val state = remember(note.id, loadGeneration) { histories.open(note) }
     val latestEditor by rememberUpdatedState(state)
     val latestChange by rememberUpdatedState(onChange)
     val focusManager = LocalFocusManager.current
@@ -259,6 +289,7 @@ fun EditorPane(
     val transformation = remember(editing, imageHeights, tableRowHeights) { MarkdownTransformation(editing, BlockLayout(imageHeights, tableRowHeights)) }
     var tableEditing by remember(note.id) { mutableStateOf<TablePreviewBlock?>(null) }
     var linkDialog by remember { mutableStateOf(false) }
+    // The text at which the block or link menu was closed; it stays closed until the text changes.
     var dismissedSlash by remember(note.id) { mutableStateOf<String?>(null) }
     var sourceMode by remember(note.id) { mutableStateOf(false) }
     // Keep an open record draft when synced files reload; replacement checks the latest text.
@@ -277,6 +308,7 @@ fun EditorPane(
 
     val slash = slashQuery(state.value)?.takeIf { focused && state.value.text != dismissedSlash }
     val matches = slash?.let(::slashMatches).orEmpty()
+    val linking = linkQuery(state.value)?.takeIf { focused && state.value.text != dismissedSlash }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -284,6 +316,18 @@ fun EditorPane(
     val latestEditing by rememberUpdatedState(editing)
     val focusRequester = remember { FocusRequester() }
     var imageError by remember { mutableStateOf<String?>(null) }
+    var linkError by remember { mutableStateOf<String?>(null) }
+    val uriHandler = LocalUriHandler.current
+    val latestOpenNote by rememberUpdatedState(openNote)
+    fun follow(link: LinkTarget) {
+        focusManager.clearFocus()
+        if (link.note) return latestOpenNote(link.target)
+        try {
+            uriHandler.openUri(safeUrl(link.target) ?: throw IllegalArgumentException("Invalid address"))
+        } catch (_: Exception) {
+            linkError = "No app could open this address:\n${link.target}"
+        }
+    }
     var previewImage by remember(note.id) { mutableStateOf<Pair<String, Int>?>(null) }
     var reordering by remember(note.id) { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -316,13 +360,20 @@ fun EditorPane(
     // Keyed by the set of links so typing elsewhere does not restart loads.
     val imageLinks = blocks.mapNotNullTo(HashSet()) { (it as? ImagePreviewBlock)?.link }
     LaunchedEffect(imageLinks) {
-        for (link in imageLinks) if (link !in images) launch {
-            images[link] = try {
-                val bytes = latestLoad(link)
-                withContext(Dispatchers.Default) { decodeImage(bytes, 1600) }
-            } catch (problem: Exception) {
-                if (problem is kotlinx.coroutines.CancellationException) throw problem
-                null
+        for (link in imageLinks) if (images[link] == null) launch {
+            // Syncthing can deliver an image after its note, so a failed load is tried again.
+            var wait = 15_000L
+            while (true) {
+                images[link] = try {
+                    val bytes = latestLoad(link)
+                    withContext(Dispatchers.Default) { decodeImage(bytes, 1600) }
+                } catch (problem: Exception) {
+                    if (problem is kotlinx.coroutines.CancellationException) throw problem
+                    null
+                }
+                if (images[link] != null) break
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(300_000L)
             }
         }
     }
@@ -363,7 +414,7 @@ fun EditorPane(
                             }
                         }
                         if (databases.isNotEmpty() && !sourceMode) {
-                            DatabasePreview(state.value.text, databases, settings) { block ->
+                            DatabasePreview(state.value.text, databases, settings, ::follow) { block ->
                                 focusManager.clearFocus()
                                 openedDatabase = databaseBlocks(state.value.text).firstOrNull { it.index == block.index }
                             }
@@ -376,7 +427,7 @@ fun EditorPane(
                                     .semantics { contentDescription = "Note content" }
                                     .focusRequester(focusRequester)
                                     .onFocusChanged { focused = it.isFocused }
-                                    // Taps on a task checkbox toggle it, and taps on an image chip open its preview,
+                                    // Taps on a task checkbox toggle it, and taps on a link or an image chip open it,
                                     // instead of moving the caret or opening the keyboard.
                                     .pointerInput(Unit) {
                                         val slop = 12.dp.toPx()
@@ -403,6 +454,15 @@ fun EditorPane(
                                                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                                                 up.consume()
                                                 previewImage = image
+                                                return@awaitEachGesture
+                                            }
+                                            val link = linkUnder(layout, text, down.position, latestEditing)
+                                            if (link != null) {
+                                                // The press is left alone so a long press still selects text.
+                                                val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
+                                                    ?: return@awaitEachGesture
+                                                up.consume()
+                                                follow(link)
                                                 return@awaitEachGesture
                                             }
                                             val box = taskBoxAt(text, offset)?.takeIf { it < text.length } ?: return@awaitEachGesture
@@ -448,13 +508,18 @@ fun EditorPane(
                                 ),
                             )
                         }
+                        if (backlinks.isNotEmpty() && !imeVisible) Backlinks(backlinks) { focusManager.clearFocus(); openBacklink(it) }
                     }
                 }
             }
             if (focused && (sourceMode || databases.isEmpty()) && slash != null) {
-                SlashMenu(matches, maxHeight = slashHeight, onPick = {
+                SuggestionMenu("INSERT A BLOCK", "Close block menu", "No matching blocks. Try “heading” or “code”.", matches, { MenuText(it.badge, it.label, it.hint) }, maxHeight = slashHeight, onPick = {
                     apply(applySlash(state.value, it))
                     if (it == BlockStyle.Image) pickImage()
+                }, onDismiss = { dismissedSlash = state.value.text })
+            } else if ((sourceMode || databases.isEmpty()) && linking != null) {
+                SuggestionMenu("LINK TO A NOTE", "Close link menu", "Type a note name.", suggestNotes(linking), { MenuText("↗", it.name, it.detail) }, maxHeight = slashHeight, onPick = {
+                    apply(applyNoteLink(state.value, it.target))
                 }, onDismiss = { dismissedSlash = state.value.text })
             } else if (focused && (sourceMode || databases.isEmpty())) {
                 FormatToolbar(
@@ -472,10 +537,11 @@ fun EditorPane(
                 )
             } else if (settings.showNoteStats) {
                 val text = state.value.text
-                val words = remember(text) { text.split(Regex("\\s+")).count { it.isNotEmpty() } }
+                val readable = remember(text) { readableText(databases.foldRight(text) { block, rest -> rest.removeRange(block.fenceStart, block.fenceEnd) }) }
+                val words = if (readable.isEmpty()) 0 else readable.count { it == ' ' } + 1
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("$words words", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${text.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${readable.length} characters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -546,6 +612,17 @@ fun EditorPane(
     imageError?.let { message ->
         MessageDialog("Could not update note", message, "OK", null, onConfirm = { imageError = null }, onDismiss = { imageError = null })
     }
+    linkError?.let { message ->
+        MessageDialog("Could not open link", message, "OK", null, onConfirm = { linkError = null }, onDismiss = { linkError = null })
+    }
+}
+
+/** The link drawn at [position], unless it is in [editing], the lines being edited, where a tap moves the caret. */
+private fun linkUnder(layout: TextLayoutResult, text: String, position: Offset, editing: IntRange? = null): LinkTarget? {
+    if (layout.layoutInput.text.length != text.length) return null
+    val offset = layout.getOffsetForPosition(position)
+    val index = listOf(offset, offset - 1).firstOrNull { it in text.indices && layout.getBoundingBox(it).contains(position) } ?: return null
+    return if (editing != null && index in editing) null else linkAt(text, index)
 }
 
 /** Draws an image or a table grid over its hidden Markdown lines; [top] and [bottom] are the lines' bounds in pixels. */
@@ -603,13 +680,13 @@ private fun BlockOverlay(block: PreviewBlock, images: Map<String, ImageBitmap?>,
 }
 
 @Composable
-private fun DatabasePreview(markdown: String, blocks: List<DatabaseBlock>, settings: Settings, onOpen: (DatabaseBlock) -> Unit) {
+private fun DatabasePreview(markdown: String, blocks: List<DatabaseBlock>, settings: Settings, onLink: (LinkTarget) -> Unit, onOpen: (DatabaseBlock) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val textStyle = TextStyle(color = NoterColors.editorText, fontSize = settings.fontSize.toFloat().sp, lineHeight = 1.65.em, fontFamily = fontFamily(settings.fontStyle))
         var end = 0
         blocks.forEach { block ->
             val before = markdown.substring(end, block.fenceStart).trim()
-            if (before.isNotEmpty()) Text(styleMarkdown(before), style = textStyle)
+            if (before.isNotEmpty()) PreviewText(before, textStyle, onLink)
             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -626,12 +703,43 @@ private fun DatabasePreview(markdown: String, blocks: List<DatabaseBlock>, setti
             end = block.fenceEnd
         }
         val after = markdown.substring(end).trim()
-        if (after.isNotEmpty()) Text(styleMarkdown(after), style = textStyle)
+        if (after.isNotEmpty()) PreviewText(after, textStyle, onLink)
     }
 }
 
 @Composable
-private fun SlashMenu(matches: List<BlockStyle>, maxHeight: androidx.compose.ui.unit.Dp, onPick: (BlockStyle) -> Unit, onDismiss: () -> Unit) {
+private fun PreviewText(text: String, style: TextStyle, onLink: (LinkTarget) -> Unit) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val latestLink by rememberUpdatedState(onLink)
+    Text(styleMarkdown(text), style = style, onTextLayout = { layout = it }, modifier = Modifier.pointerInput(text) {
+        detectTapGestures { position -> layout?.let { linkUnder(it, text, position) }?.let(latestLink) }
+    })
+}
+
+@Composable
+private fun Backlinks(links: List<Backlink>, onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            "Linked from ${links.size} ${if (links.size == 1) "note" else "notes"}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
+        )
+        for (link in links) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpen(link.id) }.heightIn(min = 48.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+                Text(link.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(link.context, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+private class MenuText(val badge: String, val label: String, val hint: String)
+
+@Composable
+private fun <T> SuggestionMenu(
+    title: String, closeLabel: String, empty: String, matches: List<T>, describe: (T) -> MenuText,
+    maxHeight: androidx.compose.ui.unit.Dp, onPick: (T) -> Unit, onDismiss: () -> Unit,
+) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
@@ -640,26 +748,27 @@ private fun SlashMenu(matches: List<BlockStyle>, maxHeight: androidx.compose.ui.
         if (maxHeight < 112.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LazyRow(Modifier.weight(1f)) {
-                    if (matches.isEmpty()) item { Text("No matching blocks", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
-                    items(matches) { style ->
-                        TextButton(onClick = { onPick(style) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(style.label) }
+                    if (matches.isEmpty()) item { Text(empty, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
+                    items(matches) { match ->
+                        TextButton(onClick = { onPick(match) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(describe(match).label) }
                     }
                 }
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close block menu") }
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = closeLabel) }
             }
         } else {
             Column {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("INSERT A BLOCK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
                 if (matches.isEmpty()) {
-                    Text("No matching blocks. Try “heading” or “code”.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                    Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
                 }
                 LazyColumn(Modifier.weight(1f, fill = false)) {
-                    items(matches) { style ->
+                    items(matches) { match ->
+                        val style = describe(match)
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPick(style) }.padding(horizontal = 16.dp, vertical = 9.dp),
+                            Modifier.fillMaxWidth().clickable { onPick(match) }.padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -668,8 +777,8 @@ private fun SlashMenu(matches: List<BlockStyle>, maxHeight: androidx.compose.ui.
                                 contentAlignment = Alignment.Center,
                             ) { Text(style.badge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
                             Column {
-                                Text(style.label, style = MaterialTheme.typography.bodyLarge)
-                                Text(style.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(style.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(style.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

@@ -30,6 +30,11 @@ private val TOGGLE_PREFIX = Regex("^\\s*>\\s?\\[!toggle\\][+-]\\s*", RegexOption
 private val IMAGE_LINE = Regex("^\\s*!\\[[^\\]\\n]*\\]\\(([^)\\s]+)\\)\\s*$")
 private val RULE_LINE = Regex("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
 private val SLASH = Regex("^/([^\\n/]{0,30})$")
+private val OPEN_LINK = Regex("(?<![\\\\!])\\[\\[([^\\[\\]\\n|]{0,60})$")
+
+private val LINK_TOKEN = Regex("\\\\.|(`+)(?!`).*?(?<!`)\\1(?!`)|!\\[[^\\]\\n]*\\]\\([^)\\n]*\\)|$WIKI_LINK|\\[[^\\]\\n]+\\]\\(([^)\\s]*)\\)|($BARE_URL)")
+private val WEB_ADDRESS = Regex("^(?:https?://|mailto:)", RegexOption.IGNORE_CASE)
+private val ESCAPED = Regex("\\\\([\\\\`*_{}\\[\\]()#+.!<>~-])")
 
 private fun lineStart(text: String, index: Int) = text.lastIndexOf('\n', (index - 1).coerceAtLeast(-1)).let { if (index == 0) 0 else it + 1 }
 private fun lineEnd(text: String, index: Int) = text.indexOf('\n', index).let { if (it < 0) text.length else it }
@@ -126,6 +131,19 @@ fun imageAt(text: String, offset: Int): Pair<String, Int>? {
     val match = IMAGE_LINE.matchEntire(line) ?: return null
     if (insideFence(text, start)) return null
     return match.groupValues[1] to start + line.lastIndexOf(')')
+}
+
+/** A web address, or a note name when [note] is true. */
+class LinkTarget(val target: String, val note: Boolean)
+
+/** The web or note link whose Markdown covers the character at [offset]; code and images are not links. */
+fun linkAt(text: String, offset: Int): LinkTarget? {
+    val start = lineStart(text, offset)
+    val match = LINK_TOKEN.findAll(text.substring(start, lineEnd(text, start))).firstOrNull { offset - start in it.range } ?: return null
+    val note = match.groupValues[2]
+    val address = match.groupValues[4].ifEmpty { match.groupValues[5] }.replace(ESCAPED, "$1")
+    if ((note.isEmpty() && !WEB_ADDRESS.containsMatchIn(address)) || insideFence(text, start)) return null
+    return if (note.isNotEmpty()) LinkTarget(note, true) else LinkTarget(address, false)
 }
 
 /** Splits a note into movable blocks: code fences, quotes/toggles, tables, list items with their nested lines, headings, rules, images, and paragraphs. */
@@ -366,6 +384,26 @@ fun slashQuery(value: TextFieldValue): String? {
     val end = lineEnd(text, cursor)
     if (cursor != end || insideFence(text, start)) return null
     return SLASH.matchEntire(text.substring(start, end))?.groupValues?.get(1)?.trim()?.lowercase()
+}
+
+/** The text typed between `[[` and the cursor while a note link is still open, otherwise null. */
+fun linkQuery(value: TextFieldValue): String? {
+    if (!value.selection.collapsed) return null
+    val start = lineStart(value.text, value.selection.start)
+    val before = value.text.substring(start, value.selection.start)
+    val match = OPEN_LINK.find(before) ?: return null
+    val inCode = before.substring(0, match.range.first).count { it == '`' } % 2 == 1
+    return if (inCode || insideFence(value.text, start)) null else match.groupValues[1]
+}
+
+/** Replaces the open `[[query` before the cursor with a finished link to [target]. */
+fun applyNoteLink(value: TextFieldValue, target: String): TextFieldValue {
+    val query = linkQuery(value) ?: return value
+    val cursor = value.selection.start
+    val start = cursor - query.length - 2
+    val end = if (value.text.startsWith("]]", cursor)) cursor + 2 else cursor
+    val link = "[[$target]]"
+    return TextFieldValue(value.text.replaceRange(start, end, link), TextRange(start + link.length))
 }
 
 fun slashMatches(query: String): List<BlockStyle> =

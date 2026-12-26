@@ -12,6 +12,7 @@ import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import app.noter.storage.Saf
 import app.noter.storage.Vault
+import app.noter.storage.MissingFilesException
 import app.noter.storage.SyncConflictException
 import app.noter.model.Note
 import app.noter.model.WorkspaceOps
@@ -178,9 +179,58 @@ private fun checkVaultSyncSafety(context: Context) {
         var workspace = loaded.workspace
         for (name in names) workspace = WorkspaceOps.addNote(workspace, name, null).first
         vault.save(workspace, loaded.revision)
-        check(saf.list(saf.rootDoc).map { it.name }.toSet() == setOf(".noter", "_COM1.md", "COM١.md", "_NUL.md", "A_B.md", "Résumé 📝.md")) {
+        check(saf.list(saf.rootDoc).map { it.name }.toSet() == setOf(".noter", "_COM1.md", "COM١.md", "_NUL.md", "A B.md", "Résumé 📝.md")) {
             "Portable filename generation differs from desktop"
         }
+        check(Vault(saf).load().workspace.nodes.values.filterIsInstance<Note>().any { it.name == "A B" })
+    }
+    testTree(context) { tree ->
+        val saf = tree.saf()
+        saf.writeAtomic("Keep.md", "keep".toByteArray())
+        saf.writeAtomic("Folder/Late.md", "late".toByteArray())
+        val lateId = Vault(saf).load().workspace.nodes.values.first { it.name == "Late" }.id
+        val manifest = saf.read(saf.resolve(".noter/workspace.json")!!.doc)
+        saf.delete(saf.resolve("Folder/Late.md")!!.doc)
+        val missing = runCatching { Vault(saf).load() }.exceptionOrNull() as MissingFilesException
+        check(missing.paths == listOf("Folder/Late.md"))
+        check(runCatching { Vault(saf).load(listOf("Other.md")) }.exceptionOrNull() is MissingFilesException) { "A file the user did not accept was dropped" }
+        check(saf.read(saf.resolve(".noter/workspace.json")!!.doc).contentEquals(manifest))
+        val opened = Vault(saf).load(missing.paths).workspace
+        check(lateId !in opened.nodes && opened.nodes.values.filterIsInstance<Note>().single().markdown == "keep")
+        check(Vault(saf).load().workspace == opened) { "Accepted missing files were reported again" }
+        saf.writeAtomic("Folder/Late.md", "late".toByteArray())
+        check(Vault(saf).load().workspace.nodes.values.filterIsInstance<Note>().any { it.markdown == "late" }) { "A late file did not return" }
+    }
+    testTree(context) { tree ->
+        val saf = tree.saf()
+        val original = byteArrayOf(-1, -2) + "Größe".toByteArray(Charsets.UTF_16LE)
+        saf.writeAtomic("Wide.md", original)
+        saf.writeAtomic("Other.md", "other".toByteArray())
+        val vault = Vault(saf)
+        val loaded = vault.load()
+        val notes = loaded.workspace.nodes.values.filterIsInstance<Note>().associateBy { it.name }
+        check(notes.getValue("Wide").markdown == "Größe")
+        val edited = WorkspaceOps.edit(loaded.workspace, notes.getValue("Other").id, "changed")
+        val revision = vault.save(edited, loaded.revision)
+        check(saf.read(saf.resolve("Wide.md")!!.doc).contentEquals(original)) { "An unedited UTF-16 note was rewritten" }
+        vault.save(WorkspaceOps.edit(edited, notes.getValue("Wide").id, "Größe 2"), revision)
+        check(tree.text(saf, "Wide.md") == "Größe 2")
+        saf.writeAtomic("Broken.md", byteArrayOf(-61, 40))
+        check(runCatching { Vault(saf).load() }.exceptionOrNull()?.message?.contains("Broken.md") == true) { "The unreadable note was not named" }
+    }
+    testTree(context) { tree ->
+        val saf = tree.saf()
+        val day = 24L * 60 * 60 * 1000
+        val old = "${System.currentTimeMillis() - 31 * day}-${UUID.randomUUID()}.md"
+        val oldFolder = old.removeSuffix(".md")
+        val recent = "${System.currentTimeMillis() - 29 * day}-${UUID.randomUUID()}"
+        for (path in listOf(oldFolder, recent, "my-notes")) saf.ensureDir(".noter/trash/$path")
+        saf.writeAtomic(".noter/trash/$old", "file".toByteArray())
+        saf.writeAtomic(".noter/trash/finance-interrupted-x.jsonl", "{}\n".toByteArray())
+        saf.ensureDir(".noter/recovery/$oldFolder")
+        Vault(saf).pruneBackups()
+        check(saf.list(saf.resolve(".noter/trash")!!.doc).map { it.name }.toSet() == setOf(recent, "my-notes", old, "finance-interrupted-x.jsonl"))
+        check(saf.list(saf.resolve(".noter/recovery")!!.doc).isEmpty())
     }
 }
 

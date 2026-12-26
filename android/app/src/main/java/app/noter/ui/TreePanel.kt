@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -74,6 +75,7 @@ fun TreePanel(
     onNewNote: (parentId: String?) -> Unit,
     onNewFolder: (parentId: String?) -> Unit,
     onRename: (String) -> Unit,
+    onMove: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     val noteCount = workspace.nodes.values.count { it !is Folder }
@@ -171,6 +173,7 @@ fun TreePanel(
                                 DropdownMenuItem(text = { Text("New folder here") }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) }, onClick = { menu = false; onNewFolder(node.id) })
                             }
                             DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, null) }, onClick = { menu = false; onRename(node.id) })
+                            DropdownMenuItem(text = { Text("Move to…") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.DriveFileMove, null) }, onClick = { menu = false; onMove(node.id) })
                             DropdownMenuItem(
                                 text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },

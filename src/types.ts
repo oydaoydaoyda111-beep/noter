@@ -48,4 +48,4 @@ export interface Workspace {
   settings: Settings;
 }
 
-export type Change = 'structure' | 'tabs' | 'folders' | 'content' | 'settings' | 'reset';
+export type Change = 'structure' | 'tabs' | 'folders' | 'content' | 'relinked' | 'settings' | 'reset';

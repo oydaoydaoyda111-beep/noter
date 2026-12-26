@@ -1,4 +1,4 @@
-import { desktop, selectedFolder, chooseFolder } from './platform';
+import { desktop, selectedFolder, chooseFolder, missingFiles, acceptMissingFiles } from './platform';
 import { el, button } from '../ui/dom';
 export async function prepareWorkspace(mount: HTMLElement) {
   if (!desktop) {
@@ -10,6 +10,24 @@ export async function prepareWorkspace(mount: HTMLElement) {
   if (await selectedFolder()) return true;
   showWorkspaceSetup(mount); return false;
 }
+/** Lists missing workspace files with a way to open without them; null when files are not the problem. */
+export async function missingFilesNotice(open: () => void): Promise<HTMLElement | null> {
+  const paths = await missingFiles();
+  if (!paths.length) return null;
+  const notice = el('div', 'missing-files'); notice.dataset.missing = paths.join('\n');
+  const list = el('ul');
+  for (const path of paths.slice(0, 8)) list.append(el('li', '', path));
+  if (paths.length > 8) list.append(el('li', '', `and ${(paths.length - 8).toLocaleString()} more`));
+  const accept = button('Open anyway', 'button-secondary'); accept.textContent = 'Open anyway';
+  const status = el('p'); status.setAttribute('role', 'alert');
+  accept.onclick = async () => {
+    accept.disabled = true;
+    try { await acceptMissingFiles(paths); open(); } catch (error) { status.textContent = String(error); } finally { accept.disabled = false; }
+  };
+  notice.append(el('p', '', `${paths.length === 1 ? 'A file is' : `${paths.length.toLocaleString()} files are`} missing from this workspace. If Syncthing is still running, wait for it to finish.`), list,
+    el('p', '', 'Open anyway removes them from the list on all synced devices. A file that arrives later appears as a note again.'), accept, status);
+  return notice;
+}
 export function showWorkspaceSetup(mount: HTMLElement, problem?: unknown) {
   mount.replaceChildren();
   const shell = el('main', 'desktop-setup'), card = el('section', 'desktop-setup-card');
@@ -19,4 +37,5 @@ export function showWorkspaceSetup(mount: HTMLElement, problem?: unknown) {
   choose.onclick = async () => { choose.disabled = true; try { if (await chooseFolder()) location.reload(); } catch (error) { status.textContent = String(error); } finally { choose.disabled = false; } };
   const retry = button('Retry opening workspace', 'button-secondary'); retry.textContent = 'Retry'; retry.onclick = () => location.reload();
   card.append(choose); if (problem) card.append(retry); card.append(status); shell.append(card); mount.append(shell);
+  if (problem) void missingFilesNotice(() => location.reload()).then(notice => { if (notice) { status.textContent = ''; card.append(notice); } });
 }

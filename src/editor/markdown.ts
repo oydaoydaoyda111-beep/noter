@@ -1,11 +1,14 @@
 import { createDatabaseBlock } from '../database/database';
 import { readDatabase } from '../database/model';
 
-const BLOCK_START = /^(?:\s{0,3}#{1,3}\s|\s*`{3,}|\s*>|\s*(?:[-+*]|\d+[.)])\s|\s*(?:-{3,}|\*{3,}|_{3,})\s*$)/;
+const BLOCK_START = /^(?:\s{0,3}#{1,3}\s|\s*(?:`{3,}|~{3,})|\s*>|\s*(?:[-+*]|\d+[.)])\s|\s*(?:-{3,}|\*{3,}|_{3,})\s*$)/;
 const LIST_ITEM = /^(\s*)([-+*]|\d+[.)])\s+(.*)$/;
 const TASK = /^\[([ xX])\](?:\s+(.*))?$/;
 const TOGGLE = /^\[!toggle\]([+-]?)\s*(.*)$/i;
 const IMAGE = /^\s*!\[([^\]\n]*)\]\((<[^>\n]+>|[^\s)]+)\)\s*$/;
+const SETEXT = /^\s{0,3}(?:={3,}|-{3,})\s*$/;
+const INDENTED = /^(?: {4}|\t)/;
+const ALL_ESCAPES = '\\`*_[]#>';
 const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
 const WIKI_LINK = /^\[\[([^[\]\n|]+)(?:\|([^[\]\n]+))?\]\]/;
@@ -115,7 +118,7 @@ export function inlineDom(text: string): DocumentFragment {
   let plain = '';
   const flush = () => { if (plain) fragment.append(document.createTextNode(plain)); plain = ''; };
   for (let index = 0; index < text.length;) {
-    if (text[index] === '\\' && index + 1 < text.length && /[\\`*_{}\[\]()#+.!<>-]/.test(text[index + 1])) {
+    if (text[index] === '\\' && index + 1 < text.length && /[\\`*_{}\[\]()#+.!<>~=-]/.test(text[index + 1])) {
       plain += text[index + 1]; index += 2; continue;
     }
     if (text[index] === '\n') {
@@ -160,12 +163,14 @@ export function inlineDom(text: string): DocumentFragment {
       flush(); fragment.append(noteLink(wiki[1].trim(), wiki[2]?.trim())); index += wiki[0].length; continue;
     }
     if (text[index] === '[') {
-      const match = text.slice(index).match(/^\[([^\]\n]+)\]\(([^\s)]*)(?:\s+"[^"]*")?\)/);
+      const match = text.slice(index).match(/^\[([^\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))*)(?:\s+"([^"]*)")?\)/);
       const href = match ? safeUrl(match[2]) : null;
       if (match && href) {
         flush();
         const link = document.createElement('a');
         link.href = href; link.rel = 'noopener noreferrer'; link.target = '_blank';
+        if (match[2] !== href) link.dataset.href = match[2];
+        if (match[3]) link.title = match[3];
         link.append(inlineDom(match[1]));
         fragment.append(link); index += match[0].length; continue;
       }
@@ -206,43 +211,64 @@ function parseList(lines: string[], start: number): { list: HTMLElement; next: n
   return { list, next: index };
 }
 
+function codeBlock(text: string, language: string): HTMLPreElement {
+  const pre = document.createElement('pre');
+  pre.dataset.language = language || 'code';
+  const code = document.createElement('code');
+  code.textContent = text;
+  // A final line break supplies a caret line box without adding a character to saved code.
+  if (!text || text.endsWith('\n')) code.append(document.createElement('br'));
+  pre.append(code);
+  return pre;
+}
+
 function parseBlocks(lines: string[]): DocumentFragment {
   const fragment = document.createDocumentFragment();
-  for (let index = 0; index < lines.length;) {
+  let start = 0, index = 0;
+  // Blocks that would be written differently keep their original text, so saving changes only edited blocks.
+  const add = (element: HTMLElement) => {
+    const source = lines.slice(start, index).join('\n').replace(/(?:\n[^\S\n]*)+$/, '');
+    const written = blockMarkdown(element, ALL_ESCAPES);
+    if (source !== written || source.includes('\\')) { element.dataset.source = source; element.dataset.written = written; }
+    fragment.append(element);
+  };
+  while (index < lines.length) {
     const line = lines[index];
+    start = index;
     if (!line.trim()) { index++; continue; }
-    const fence = line.match(/^\s*(`{3,})([\w+-]*)\s*$/);
+    const fence = line.match(/^\s*(`{3,}|~{3,})([^`]*)$/);
     if (fence) {
-      const content: string[] = [];
+      const content: string[] = [], info = fence[2].trim();
+      const closing = new RegExp(`^\\s*${fence[1][0]}{${fence[1].length},}\\s*$`);
       index++;
-      while (index < lines.length && !new RegExp(`^\\s*${fence[1]}\\s*$`).test(lines[index])) content.push(lines[index++]);
+      while (index < lines.length && !closing.test(lines[index])) content.push(lines[index++]);
       if (index < lines.length) index++;
-      if (fence[2] === 'noter-database') {
-        const database = readDatabase(content.join('\n'));
-        if (database) { fragment.append(createDatabaseBlock(database)); continue; }
-      }
-      const pre = document.createElement('pre');
-      pre.dataset.language = fence[2] || 'code';
-      const code = document.createElement('code');
       const text = content.join('\n');
-      code.textContent = text;
-      // A final line break supplies a caret line box without adding a character to saved code.
-      if (!text || text.endsWith('\n')) code.append(document.createElement('br'));
-      pre.append(code); fragment.append(pre); continue;
+      const database = info === 'noter-database' ? readDatabase(text) : null;
+      if (database) { add(createDatabaseBlock(database)); continue; }
+      const pre = codeBlock(text, info.match(/^[\w+-]*/)![0]);
+      if (info && info !== pre.dataset.language) pre.dataset.info = info;
+      add(pre); continue;
+    }
+    if (INDENTED.test(line) && !LIST_ITEM.test(line) && !fragment.lastElementChild?.matches('ul,ol')) {
+      let end = index;
+      for (; index < lines.length && (INDENTED.test(lines[index]) || !lines[index].trim()); index++) if (lines[index].trim()) end = index + 1;
+      index = end;
+      add(codeBlock(lines.slice(start, end).map(each => each.replace(INDENTED, '')).join('\n'), '')); continue;
     }
     const heading = line.match(/^\s{0,3}(#{1,3})\s+(.*)$/);
     if (heading) {
       const element = document.createElement(`h${heading[1].length}`);
       element.append(inlineDom(heading[2].replace(/\s+#+\s*$/, '')));
-      fragment.append(element); index++; continue;
+      index++; add(element); continue;
     }
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
       const rule = document.createElement('hr');
       rule.contentEditable = 'false';
-      fragment.append(rule); index++; continue;
+      index++; add(rule); continue;
     }
     const image = line.match(IMAGE);
-    if (image) { fragment.append(imageFigure(image[2], image[1])); index++; continue; }
+    if (image) { index++; add(imageFigure(image[2], image[1])); continue; }
     if (isTableStart(lines, index)) {
       const header = tableCells(line);
       const align = tableCells(lines[index + 1]).map(cell => cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : cell.startsWith(':') ? 'left' : '');
@@ -252,34 +278,51 @@ function parseBlocks(lines: string[]): DocumentFragment {
         const cells = tableCells(lines[index++]);
         rows.push(header.map((_, column) => cells[column] ?? ''));
       }
-      fragment.append(tableElement(rows, align)); continue;
+      add(tableElement(rows, align)); continue;
     }
     if (/^\s*>/.test(line)) {
       const quoted: string[] = [];
       while (index < lines.length && /^\s*>/.test(lines[index])) quoted.push(lines[index++].replace(/^\s*> ?/, ''));
       const toggle = quoted[0].match(TOGGLE);
-      if (toggle) { fragment.append(toggleElement(inlineDom(toggle[2]), parseBlocks(quoted.slice(1)), toggle[1] !== '-')); continue; }
+      if (toggle) { add(toggleElement(inlineDom(toggle[2]), parseBlocks(quoted.slice(1)), toggle[1] !== '-')); continue; }
       const quote = document.createElement('blockquote');
       quote.append(parseBlocks(quoted));
       if (!quote.childNodes.length) quote.append(document.createElement('p'));
-      fragment.append(quote); continue;
+      add(quote); continue;
     }
     if (LIST_ITEM.test(line)) {
       const result = parseList(lines, index);
-      fragment.append(result.list); index = result.next; continue;
+      index = result.next; add(result.list); continue;
+    }
+    if (SETEXT.test(lines[index + 1] ?? '')) {
+      const element = document.createElement(lines[index + 1].includes('=') ? 'h1' : 'h2');
+      element.append(inlineDom(line.trim()));
+      index += 2; add(element); continue;
     }
     const paragraph = document.createElement('p');
     const content = [line.replace(/ {2}$/, '')];
     index++;
     while (index < lines.length && lines[index].trim() && !BLOCK_START.test(lines[index]) && !IMAGE.test(lines[index]) && !isTableStart(lines, index)) content.push(lines[index++].replace(/ {2}$/, ''));
     paragraph.append(inlineDom(content.join('\n')));
-    fragment.append(paragraph);
+    add(paragraph);
   }
   return fragment;
 }
 
+/** Lines of the YAML properties block that can open a note, including both markers. */
+function frontmatterLength(lines: string[]): number {
+  if (!/^---\s*$/.test(lines[0]) || !/^(?:#|[^\s:-][^:]*:(?:\s|$))/.test(lines[1] ?? '')) return 0;
+  return lines.findIndex((line, index) => index > 1 && /^---\s*$/.test(line)) + 1;
+}
+
 export function markdownToDom(markdown: string): DocumentFragment {
-  const fragment = parseBlocks(markdown.replace(/\r\n?/g, '\n').split('\n'));
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const properties = frontmatterLength(lines);
+  const fragment = parseBlocks(lines.slice(properties));
+  if (properties) {
+    const pre = codeBlock(lines.slice(1, properties - 1).join('\n'), 'yaml');
+    pre.className = 'frontmatter'; fragment.prepend(pre);
+  }
   const last = fragment.lastElementChild;
   if (!last || ['HR', 'PRE', 'TABLE', 'FIGURE'].includes(last.tagName) || last.classList.contains('database-block') || last.classList.contains('toggle')) {
     const paragraph = document.createElement('p');
@@ -294,18 +337,22 @@ function clean(text: string): string { return text.replace(/\u200b/g, '').replac
 /** Code is literal; caret placeholders must not change whitespace or Unicode characters. */
 export function codeText(pre: Element): string { return pre.textContent ?? ''; }
 
-function escapeText(text: string): string {
-  return clean(text).replace(/([\\`*_\[\]#>])/g, '\\$1');
+function escapeText(text: string, escapes: string): string {
+  return clean(text).replace(/[\\`*_[\]#>]/g, character => escapes.includes(character) ? `\\${character}` : character);
 }
 
 function longestTicks(text: string): number {
   return Math.max(0, ...(text.match(/`+/g) ?? []).map(run => run.length));
 }
 
-function inlineMarkdown(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return escapeText(node.textContent ?? '');
+function inlineChildren(node: Node, escapes: string): string {
+  return Array.from(node.childNodes).map(child => inlineMarkdown(child, escapes)).join('');
+}
+
+function inlineMarkdown(node: Node, escapes: string): string {
+  if (node.nodeType === Node.TEXT_NODE) return escapeText(node.textContent ?? '', escapes);
   if (!(node instanceof Element)) return '';
-  const content = Array.from(node.childNodes).map(inlineMarkdown).join('');
+  const content = inlineChildren(node, escapes);
   switch (node.tagName) {
     case 'BR': return '  \n';
     case 'B': case 'STRONG': return clean(node.textContent ?? '') ? `**${content}**` : '';
@@ -319,7 +366,10 @@ function inlineMarkdown(node: Node): string {
     }
     case 'A': {
       const href = safeUrl(node.getAttribute('href') ?? '');
-      return href ? `[${content}](${href.replace(/\(/g, '%28').replace(/\)/g, '%29')})` : content;
+      if (!href) return content;
+      const original = node.getAttribute('data-href'), title = node.getAttribute('title');
+      const target = original && safeUrl(original) === href ? original : href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+      return `[${content}](${target}${title && !title.includes('"') ? ` "${title}"` : ''})`;
     }
     case 'UL': case 'OL': return '';
     case 'SPAN': {
@@ -331,27 +381,58 @@ function inlineMarkdown(node: Node): string {
   }
 }
 
-function serializeList(list: Element, indent = ''): string {
+function serializeList(list: Element, escapes: string, indent = ''): string {
   const ordered = list.tagName === 'OL';
   let number = parseInt(list.getAttribute('start') ?? '1') || 1;
   return Array.from(list.children).map(item => {
     const prefix = ordered ? `${number++}. ` : '- ';
     const task = !ordered && item.classList.contains('task') ? `[${item.getAttribute('data-checked') === 'true' ? 'x' : ' '}]` : '';
-    const text = Array.from(item.childNodes).map(inlineMarkdown).join('').trim();
+    const text = inlineChildren(item, escapes).trim();
     const continuation = indent + ' '.repeat(prefix.length);
     const lines = `${indent}${prefix}${task ? `${task} ` : ''}${text.replace(/\n/g, `\n${continuation}`)}`;
     const nested = Array.from(item.children).filter(child => child.tagName === 'UL' || child.tagName === 'OL');
-    return lines + nested.map(child => '\n' + serializeList(child, continuation)).join('');
+    return lines + nested.map(child => '\n' + serializeList(child, escapes, continuation)).join('');
   }).join('\n');
 }
 
-function blockMarkdown(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) return escapeText(node.textContent ?? '').trim();
+const relaxed = new Map<string, string>();
+
+/** Drops the escapes this text does not need: it must still read back as the same content. */
+function relax(write: (escapes: string) => string, inline = false): string {
+  const strict = write(ALL_ESCAPES);
+  if (!strict.includes('\\')) return strict;
+  const key = `${inline ? 'inline' : 'block'}:${strict}`;
+  const known = relaxed.get(key);
+  if (known !== undefined) return known;
+  const same = (escapes: string) => {
+    const text = write(escapes);
+    if (inline) return inlineChildren(inlineDom(text), ALL_ESCAPES) === strict;
+    return !TOGGLE.test(text.split('\n')[0]) && Array.from(parseBlocks(text.split('\n')).childNodes).map(node => blockMarkdown(node, ALL_ESCAPES)).join('\n\n') === strict;
+  };
+  let kept = ALL_ESCAPES;
+  if (same('')) kept = '';
+  else for (const group of ['#', '>', '[]', '_', '*', '`', '\\']) {
+    const fewer = kept.replace(group, '');
+    if (same(fewer)) kept = fewer;
+  }
+  const result = write(kept);
+  if (relaxed.size > 2000) relaxed.clear();
+  relaxed.set(key, result);
+  return result;
+}
+
+/** Without [escapes] the block is written for saving: original text when unedited, otherwise only needed escapes. */
+function blockMarkdown(node: Node, escapes?: string): string {
+  const write = (leaf: (escapes: string) => string, inline = false) => escapes === undefined ? relax(leaf, inline) : leaf(escapes);
+  const children = (parent: Node | null) => Array.from(parent?.childNodes ?? []).map(child => blockMarkdown(child, escapes)).filter(Boolean).join('\n\n');
+  if (node.nodeType === Node.TEXT_NODE) return write(each => escapeText(node.textContent ?? '', each).trim());
   if (!(node instanceof Element)) return '';
+  const source = escapes === undefined ? node.getAttribute('data-source') : null;
+  if (source !== null && node.getAttribute('data-written') === blockMarkdown(node, ALL_ESCAPES)) return source;
   if (node.classList.contains('toggle')) {
     const summary = node.querySelector(':scope > .toggle-summary');
-    const title = summary ? Array.from(summary.childNodes).map(inlineMarkdown).join('').replace(/\s*\n\s*/g, ' ').trim() : '';
-    const body = Array.from(node.querySelector(':scope > .toggle-body')?.childNodes ?? []).map(blockMarkdown).filter(Boolean).join('\n\n');
+    const title = summary ? write(each => inlineChildren(summary, each).replace(/\s*\n\s*/g, ' ').trim(), true) : '';
+    const body = children(node.querySelector(':scope > .toggle-body'));
     const header = `> [!toggle]${node.getAttribute('data-open') === 'false' ? '-' : '+'}${title ? ` ${title}` : ''}`;
     return body ? `${header}\n${body.split('\n').map(line => line ? `> ${line}` : '>').join('\n')}` : header;
   }
@@ -359,43 +440,43 @@ function blockMarkdown(node: Node): string {
     const source = node.getAttribute('data-src') ?? '';
     return source ? `![${(node.getAttribute('data-alt') ?? '').replace(/[\]\n]/g, ' ')}](${source})` : '';
   }
-  if (node.tagName === 'TABLE') {
+  if (node.tagName === 'TABLE') return write(each => {
     const rows = Array.from(node.querySelectorAll('tr')).map(row => Array.from(row.children).map(cell =>
-      Array.from(cell.childNodes).map(inlineMarkdown).join('').replace(/\s*\n\s*/g, ' ').trim().replace(/(?<!\\)\|/g, '\\|')));
+      inlineChildren(cell, each).replace(/\s*\n\s*/g, ' ').trim().replace(/(?<!\\)\|/g, '\\|')));
     if (!rows.length) return '';
     const width = Math.max(...rows.map(row => row.length));
     const align = (node.getAttribute('data-align') ?? '').split(',');
     const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, column) => cells[column] ?? '').join(' | ')} |`;
     const delimiter = `| ${Array.from({ length: width }, (_, column) => ({ left: ':---', center: ':---:', right: '---:' } as Record<string, string>)[align[column]] ?? '---').join(' | ')} |`;
     return [line(rows[0]), delimiter, ...rows.slice(1).map(line)].join('\n');
-  }
+  });
   if (node.classList.contains('database-block')) {
     const content = node.getAttribute('data-database') ?? '{}';
     const fence = '`'.repeat(Math.max(3, longestTicks(content) + 1));
     return `${fence}noter-database\n${content}\n${fence}`;
   }
-  const text = Array.from(node.childNodes).map(inlineMarkdown).join('').trim();
+  const text = (each: string) => inlineChildren(node, each).trim();
   switch (node.tagName) {
-    case 'H1': case 'H2': case 'H3': return text ? `${'#'.repeat(Number(node.tagName[1]))} ${text}` : '';
+    case 'H1': case 'H2': case 'H3': return write(each => text(each) && `${'#'.repeat(Number(node.tagName[1]))} ${text(each)}`);
     case 'HR': return '---';
     case 'PRE': {
       const content = codeText(node);
-      const language = node.getAttribute('data-language') ?? '';
+      const language = node.getAttribute('data-language') ?? '', info = node.getAttribute('data-info');
+      if (node.classList.contains('frontmatter') && !node.previousSibling && !/^---\s*$/m.test(content)) return content.trim() ? `---\n${content}\n---` : '';
       const fence = '`'.repeat(Math.max(3, longestTicks(content) + 1));
-      return `${fence}${language === 'code' ? '' : language.replace(/[^\w+-]/g, '')}\n${content}\n${fence}`;
+      return `${fence}${info && (info.match(/^[\w+-]*/)![0] || 'code') === language && !info.includes('`') ? info : language === 'code' ? '' : language.replace(/[^\w+-]/g, '')}\n${content}\n${fence}`;
     }
     case 'BLOCKQUOTE': {
-      const blocks = Array.from(node.childNodes).map(blockMarkdown).filter(Boolean).join('\n\n');
-      return blocks.split('\n').map(line => `> ${line}`).join('\n');
+      return children(node).split('\n').map(line => `> ${line}`).join('\n');
     }
-    case 'UL': case 'OL': return serializeList(node);
+    case 'UL': case 'OL': return write(each => serializeList(node, each));
     case 'DIV':
-      if (node.querySelector('p,div,h1,h2,h3,pre,ul,ol,blockquote')) return Array.from(node.childNodes).map(blockMarkdown).filter(Boolean).join('\n\n');
-      return text;
-    default: return text.replace(/^(\d+)\. /gm, '$1\\. ').replace(/^([-+]) /gm, '\\$1 ').replace(/^(-{3,})$/gm, '\\$1');
+      if (node.querySelector('p,div,h1,h2,h3,pre,ul,ol,blockquote')) return children(node);
+      return write(text);
+    default: return write(each => text(each).replace(/^(\d+)\. /gm, '$1\\. ').replace(/^([-+]) /gm, '\\$1 ').replace(/^(-{3,}|={3,})$/gm, '\\$1').replace(/^(~{3,})/gm, '\\$1'));
   }
 }
 
 export function domToMarkdown(root: HTMLElement): string {
-  return Array.from(root.childNodes).map(blockMarkdown).filter(Boolean).join('\n\n').trim();
+  return Array.from(root.childNodes).map(node => blockMarkdown(node)).filter(Boolean).join('\n\n').replace(/^\n+|\s+$/g, '');
 }

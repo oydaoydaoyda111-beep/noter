@@ -185,6 +185,12 @@ try {
   control('Clear filters', root).click(); input(control('Search transactions', root), 'Transfer pair', 'input'); control('Select all matching transactions', root).click(); control('Delete selected transactions', root).click();
   equal(document.querySelector('dialog[open] h2').textContent, 'Delete 2 selected entries?', 'bulk delete confirmation'); submit(); await new Promise(resolve => setTimeout(resolve, 350));
   equal(state().transactions.filter(row => row.transferId).length, 0, 'bulk deletion removes both transfer entries');
+  equal(root.querySelector('.finance-status').textContent.startsWith('Deleted 2 entries'), true, 'deletion offers undo');
+  await app.reload(); failure = true; control('Undo delete', root).click(); await pause(); equal(state().transactions.filter(row => row.transferId).length, 0, 'failed undo restores nothing');
+  failure = false; await app.reload(); control('Undo delete', root).click(); await pause();
+  equal(state().transactions.filter(row => row.transferId).length, 2, 'undo after a sync reload restores both transfer entries'); equal(root.querySelector('[aria-label="Undo delete"]'), null, 'undo is offered once');
+  control('Clear filters', root).click(); input(control('Search transactions', root), 'Transfer pair', 'input'); control('Select all matching transactions', root).click(); control('Delete selected transactions', root).click(); submit(); await pause();
+  equal(state().transactions.filter(row => row.transferId).length, 0, 'restored entries can be deleted again');
   await app.reload(); equal(state().budgets.length, 1, 'bulk deletion preserves budgets');
 
   control('Clear filters', root).click(); control('Add monthly budget', root).click(); input(named('category'), 'Dining'); input(named('amount'), '50.00');

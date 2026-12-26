@@ -110,8 +110,13 @@ async fn choose_workspace_folder(
     if !path.is_dir() {
         return Err("Choose a folder.".into());
     }
-    // Confirm this folder can be read and is safe before changing the selection.
-    vault::load(&path)?;
+    // Confirm this folder can be read and is safe before changing the selection. Missing files are
+    // reported when the folder opens, where the user can wait for them or open without them.
+    if let Err(problem) = vault::load(&path) {
+        if vault::missing_files(&path).unwrap_or_default().is_empty() {
+            return Err(problem);
+        }
+    }
     let config = app
         .path()
         .app_config_dir()
@@ -124,6 +129,21 @@ async fn choose_workspace_folder(
 #[tauri::command]
 async fn load_workspace(state: State<'_, VaultState>) -> Result<vault::LoadedWorkspace, String> {
     vault::load(&root(&state)?)
+}
+#[tauri::command]
+async fn missing_workspace_files(state: State<'_, VaultState>) -> Result<Vec<String>, String> {
+    vault::missing_files(&root(&state)?)
+}
+#[tauri::command]
+async fn accept_missing_files(state: State<'_, VaultState>, paths: Vec<String>) -> Result<(), String> {
+    vault::load_without(&root(&state)?, &paths).map(|_| ())
+}
+#[tauri::command]
+async fn prune_backups(state: State<'_, VaultState>) -> Result<(), String> {
+    let folder = root(&state)?;
+    tauri::async_runtime::spawn_blocking(move || vault::prune_backups(&folder))
+        .await
+        .map_err(|_| "Could not clean up old copies.")?
 }
 #[tauri::command]
 async fn workspace_revision(
@@ -222,6 +242,15 @@ async fn append_finance(
         expected_own_log.as_deref(),
         expected_template.as_deref(),
     )
+}
+#[tauri::command]
+async fn compact_finance(
+    app: tauri::AppHandle,
+    state: State<'_, VaultState>,
+    text: String,
+    expected_own_log: String,
+) -> Result<String, String> {
+    vault::compact_finance(&root(&state)?, &device_id(&app)?, &text, &expected_own_log)
 }
 #[tauri::command]
 async fn load_expense_plans(state: State<'_, VaultState>) -> Result<Value, String> {
@@ -366,11 +395,15 @@ pub fn run() {
             save_view_state,
             choose_workspace_folder,
             load_workspace,
+            missing_workspace_files,
+            accept_missing_files,
+            prune_backups,
             save_workspace,
             preserve_workspace_edits,
             workspace_revision,
             load_finance,
             append_finance,
+            compact_finance,
             finance_revision,
             load_expense_plans,
             save_expense_plans,

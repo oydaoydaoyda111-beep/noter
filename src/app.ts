@@ -1,7 +1,9 @@
-import { readWorkspaceSnapshot, adoptWorkspaceSnapshot, workspaceChanged, financeChanged, flushFiles, chooseFolder, readDocument, writeDocument, readLastSection, saveLastSection, preserveWorkspaceEdits, saveViewState, readClipboardText } from './desktop/platform';
+import { readWorkspaceSnapshot, adoptWorkspaceSnapshot, workspaceChanged, financeChanged, flushFiles, chooseFolder, readDocument, writeDocument, readLastSection, saveLastSection, preserveWorkspaceEdits, saveViewState, readClipboardText, pruneBackups } from './desktop/platform';
+import { missingFilesNotice } from './desktop/startup';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createStore } from './state/workspace';
+import { notePath as pathOf, noteResolver } from './state/links';
 import { applyView, storage, validateWorkspace } from './storage/storage';
 import { createEditor } from './editor/editor';
 import { createTree } from './tree/tree';
@@ -104,7 +106,6 @@ export async function startApp(mount: HTMLElement) {
   get('finance-section').onclick = () => section(true);
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  let titleTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let shownNoteId: string | null = null;
   let changedSinceLoad = false;
@@ -135,7 +136,10 @@ export async function startApp(mount: HTMLElement) {
       unsaved = true; saveStatus.dataset.state = 'error'; get('save-label').textContent = 'Couldn’t save';
       warning.replaceChildren(el('span', '', String(error)));
       const reload = el('button', 'button-secondary', 'Review synced changes'); reload.onclick = () => void reloadFiles(); warning.append(reload);
-      warning.hidden = false; return false;
+      warning.hidden = false;
+      // A full disk or unplugged drive can recover; a conflict needs the user's choice.
+      if (!String(error).includes('SYNC_CONFLICT')) saveTimer = setTimeout(saveNow, 15000);
+      return false;
     }
   }
 
@@ -146,22 +150,15 @@ export async function startApp(mount: HTMLElement) {
   }
 
   function commitTitle() {
-    clearTimeout(titleTimer);
     if (shownNoteId && store.workspace.nodes[shownNoteId] && title.value.trim() && title.value.trim() !== store.workspace.nodes[shownNoteId].name) store.rename(shownNoteId, title.value);
   }
 
   function open(id: string) { section(false); store.open(id); }
 
-  const notePath = (id: string) => [...store.path(id), store.workspace.nodes[id].name].join('/');
+  const notePath = (id: string) => pathOf(store.workspace.nodes, id);
   const allNotes = () => Object.values(store.workspace.nodes).filter((node): node is Note => node.type === 'note');
-  // Obsidian-style targets: a note name, or a folder path when names repeat; headings after # are ignored.
-  function resolveNote(target: string): string | null {
-    const wanted = target.split('#')[0].trim().replace(/\.md$/i, '').toLowerCase();
-    if (!wanted) return null;
-    const notes = allNotes();
-    const byPath = wanted.includes('/') ? notes.find(note => notePath(note.id).toLowerCase() === wanted) : undefined;
-    return (byPath ?? notes.find(note => note.name.toLowerCase() === wanted.split('/').pop()))?.id ?? null;
-  }
+  let resolver: ReturnType<typeof noteResolver> | null = null;
+  const resolveNote = (target: string) => (resolver ??= noteResolver(store.workspace.nodes))(target)?.id ?? null;
   const noteLinks: NoteLinks = {
     search(query) {
       const needle = query.toLowerCase();
@@ -245,11 +242,24 @@ export async function startApp(mount: HTMLElement) {
     if (confirmed) { store.remove(node.id); saveNow(); }
   }
 
+  function moveTargets(node: WorkspaceNode) {
+    const folders = Object.values(store.workspace.nodes).filter(item => item.type === 'folder' && item.id !== node.id)
+      .filter(item => { for (let parent = item.parentId; parent; parent = store.workspace.nodes[parent].parentId) if (parent === node.id) return false; return true; })
+      .map(item => ({ value: item.id, label: notePath(item.id).split('/').join(' / ') })).sort((a, b) => a.label.localeCompare(b.label));
+    return [{ value: '', label: 'Personal workspace (top level)' }, ...folders];
+  }
+
+  async function move(node: WorkspaceNode) {
+    commitTitle();
+    const answer = await askDialog({ title: `Move “${node.name}”`, fields: [{ name: 'folder', label: 'Move to', value: node.parentId ?? '', options: moveTargets(node) }], submit: 'Move' });
+    if (answer) { store.move(node.id, answer.folder || null); void saveNow(); }
+  }
+
   function nodeMenu(node: WorkspaceNode, x: number, y: number, trigger: HTMLElement) {
     const items: MenuItem[] = node.type === 'folder'
       ? [{ label: 'New note inside', icon: 'plus', action: () => createNote(node.id) }, { label: 'New folder inside', icon: 'folderPlus', action: () => void createFolder(node.id) }]
       : [{ label: 'Open note', icon: 'note', action: () => open(node.id) }];
-    items.push({ label: 'Rename', icon: 'edit', action: () => void rename(node) }, { label: 'Delete', icon: 'trash', action: () => void remove(node), danger: true });
+    items.push({ label: 'Rename', icon: 'edit', action: () => void rename(node) }, { label: 'Move to…', icon: 'folder', disabled: moveTargets(node).length < 2, action: () => void move(node) }, { label: 'Delete', icon: 'trash', action: () => void remove(node), danger: true });
     showMenu(x, y, items, trigger);
   }
 
@@ -314,6 +324,7 @@ export async function startApp(mount: HTMLElement) {
   }
 
   store.subscribe(change => {
+    if (change === 'structure' || change === 'reset') resolver = null;
     if (applyingDisk) {
       // Incoming changes to other notes must not reset the caret, selection or undo history of the open note.
       if (!keepEditorOnReload) { editor.reset(); scrollPositions.clear(); shownNoteId = null; }
@@ -325,10 +336,11 @@ export async function startApp(mount: HTMLElement) {
     }
     editVersion++; unsaved = true; changedSinceLoad = true;
     if (change === 'reset') {
-      clearTimeout(titleTimer); editor.reset(); tree.reset(); scrollPositions.clear(); shownNoteId = null;
+      editor.reset(); tree.reset(); scrollPositions.clear(); shownNoteId = null;
       applySettings(store.workspace.settings); finance.refresh(); tree.render(); tabs.render(); search.reset(); renderNote(); renderCount(); saveNow(); return;
     }
     if (change === 'structure') { tree.render(); tabs.render(); search.render(); renderNote(); renderCount(); persistView(); editor.refreshLinks(); }
+    if (change === 'relinked') { const position = scroller.scrollTop; editor.load(shownNoteId, store.activeNote?.markdown, true); scroller.scrollTop = position; }
     if (change === 'content') { updateStats(); scheduleBacklinks(); if (get<HTMLInputElement>('search').value.trim()) search.render(); }
     if (change === 'settings') { applySettings(store.workspace.settings); finance.refresh(); }
     scheduleSave();
@@ -356,7 +368,6 @@ export async function startApp(mount: HTMLElement) {
     const note = store.activeNote; if (!note) return;
     const bounds = noteMenuButton.getBoundingClientRect(); nodeMenu(note, bounds.right - 210, bounds.bottom + 6, noteMenuButton);
   };
-  title.addEventListener('input', () => { clearTimeout(titleTimer); titleTimer = setTimeout(commitTitle, 500); });
   title.addEventListener('blur', () => { commitTitle(); if (store.activeNote) title.value = store.activeNote.name; });
   title.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); commitTitle(); editor.focus(); } });
 
@@ -442,16 +453,31 @@ export async function startApp(mount: HTMLElement) {
       keepEditorOnReload = !recovery && next.activeNoteId === active?.id && incoming?.type === 'note' && incoming.markdown === active.markdown;
       adoptWorkspaceSnapshot(snapshot); applyingDisk = true; store.replace(next); applyingDisk = false; keepEditorOnReload = false; unsaved = false; loaded.warning = undefined;
       await finance.reload(); warning.hidden = recovery === null; saveStatus.dataset.state = 'saved'; get('save-label').textContent = recovery ? 'Both versions kept' : 'Synced files loaded'; if (recovery || !automatic) notify(recovery ? 'Your edits were preserved; synced files loaded' : 'Workspace reloaded from files');
-    } catch (error) { warning.textContent = String(error); warning.hidden = false; }
+    } catch (error) {
+      const notice = await missingFilesNotice(() => void reloadFiles());
+      const shown = warning.hidden ? null : warning.querySelector<HTMLElement>('.missing-files');
+      // Checks repeat every few seconds; the same list keeps its button and focus.
+      if (!notice) warning.textContent = String(error); else if (shown?.dataset.missing !== notice.dataset.missing) warning.replaceChildren(notice);
+      warning.hidden = false;
+    }
     finally { applyingDisk = false; keepEditorOnReload = false; polling = false; }
   }
   document.documentElement.dataset.desktop = 'true';
   const currentWindow = getCurrentWindow();
+  let closing = false;
   await currentWindow.onCloseRequested(async event => {
-    event.preventDefault(); commitTitle();
-    if (finance.isBusy()) { notify('Wait for Finance to finish saving before closing.'); return; }
-    if (!await saveNow()) return;
-    try { await flushFiles(); await currentWindow.destroy(); } catch (error) { notify(String(error)); }
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    try {
+      commitTitle();
+      if (finance.isBusy()) { notify('Wait for Finance to finish saving before closing.'); return; }
+      const saved = await saveNow() || !unsaved;
+      const problem = saved ? await flushFiles().then(() => '', String) : warning.querySelector('span')?.textContent || 'Your notes could not be saved.';
+      if (problem && !await askDialog({ title: 'Close without saving?', description: `Your latest changes are not saved and will be lost. ${problem}`, submit: 'Close without saving', danger: true })) return;
+      await currentWindow.destroy();
+    } catch (error) { notify(String(error)); }
+    finally { closing = false; }
   });
   await listen<string>('desktop-command', event => {
     if (event.payload === 'quit') { void currentWindow.close(); return; }
@@ -464,6 +490,8 @@ export async function startApp(mount: HTMLElement) {
   });
   async function checkSyncedFiles(force = false) {
     if (document.hidden || checkingFiles || polling || unsaved || finance.isBusy() || document.querySelector('dialog[open]')) return;
+    // Loading synced files would rename the note to the part of the title typed so far.
+    if (document.activeElement === title && title.value.trim() !== store.activeNote?.name) return;
     checkingFiles = true;
     try {
       const results = await Promise.allSettled([workspaceChanged(force), financeChanged()]);
@@ -478,4 +506,5 @@ export async function startApp(mount: HTMLElement) {
   applySettings(store.workspace.settings); tree.render(); tabs.render(); renderNote(); renderCount();
   try { const startup = store.workspace.settings.startupSection; if ((startup === 'last' ? await readLastSection() : startup) === 'finance') section(true); } catch { if (store.workspace.settings.startupSection === 'finance') section(true); }
   if (loaded.warning) { warning.textContent = loaded.warning; warning.hidden = false; }
+  void pruneBackups().catch(() => { /* Old copies are removed the next time the workspace opens. */ });
 }

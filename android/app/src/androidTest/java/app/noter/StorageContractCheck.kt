@@ -16,6 +16,7 @@ import app.noter.finance.parseLegacyFinance
 import app.noter.finance.parseLogs
 import app.noter.finance.replayFinance
 import app.noter.finance.safeInteger
+import app.noter.finance.toJson
 import app.noter.finance.validateFinance
 import app.noter.finance.validateTransaction
 import app.noter.model.normalizeSettings
@@ -52,6 +53,7 @@ class StorageContractCheck : Instrumentation() {
             checkVaultFormat()
             checkSafeReplacement(targetContext)
             checkNoteSearch()
+            checkNoteLinks()
             checkNoteSearchUi()
             checkDatabaseFormat()
             checkDatabaseUi()
@@ -111,6 +113,12 @@ class StorageContractCheck : Instrumentation() {
         sameFinance(state.finance, expectedFinance)
         check(state.templateSha256 == expected.getString("templateSha256"))
         validateFinance(state.finance)
+        val transfer = state.finance.transactions.filter { it.transferId != null }
+        val removed = app.noter.finance.removeTransactions(state.finance, setOf(transfer.first().id))
+        check(app.noter.finance.restoreTransactions(removed, transfer).transactions == removed.transactions + transfer)
+        rejects { app.noter.finance.restoreTransactions(state.finance, transfer) }
+        rejects { app.noter.finance.restoreTransactions(removed.copy(transactions = removed.transactions + transfer.first()), transfer) }
+        rejects { app.noter.finance.restoreTransactions(removed.copy(accounts = emptyList()), transfer) }
         check(state.finance.budgets?.single() == app.noter.finance.Budget("2026-10", "Food", 5000))
         check(state.finance.copy(template = byteArrayOf(1)).budgets == state.finance.budgets)
         val renamedBudgets = app.noter.finance.renameCategory(state.finance, "Food", "Dining")
@@ -144,6 +152,18 @@ class StorageContractCheck : Instrumentation() {
         rejects { batchLine("device", 0, MAX_SAFE + 1, emptyList()) }
         val emittedLine = batchLine("device", parsed.clock, parsed.seq + 1, emitted).first
         sameFinance(checkNotNull(replayFinance(parseLogs(listOf(LogFile("log-device.jsonl", emittedLine)), "device").batches)).finance, expectedFinance)
+        val meal = expectedFinance.transactions.first { it.id == "meal" }
+        val longLog = LogFile("log-device.jsonl", (1..200).joinToString("") { seq ->
+            val op = JSONObject().put("k", "tx").put("id", meal.id).put("tx", meal.copy(cents = -seq.toLong()).toJson())
+            JSONObject().put("v", 1).put("ts", 2000 + seq).put("dev", "device").put("seq", seq).put("ops", JSONArray().put(op)).toString() + "\n"
+        })
+        val long = parseLogs(logs + longLog, "device")
+        check(app.noter.finance.compactLog(logs + longLog, long, "device") == null)
+        val (compacted, last) = checkNotNull(app.noter.finance.compactLog(logs + longLog, long, "device", 0))
+        check(compacted.lines().count { it.isNotEmpty() } == 2 && last == 200L)
+        for (extra in listOf(emptyList(), listOf(LogFile("log-device.sync-conflict.jsonl", longLog.text)))) {
+            sameFinance(checkNotNull(replayFinance(parseLogs(logs + LogFile(longLog.name, compacted) + extra, "device").batches)).finance, checkNotNull(replayFinance(long.batches)).finance)
+        }
         for (cents in listOf(MAX_SAFE + 1, -MAX_SAFE - 1, Long.MIN_VALUE)) {
             val row = expectedFinance.transactions.first().copy(cents = cents)
             rejects { validateTransaction(expectedFinance, row) }

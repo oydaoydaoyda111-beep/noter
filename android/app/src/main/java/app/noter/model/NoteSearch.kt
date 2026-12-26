@@ -11,10 +11,10 @@ data class NoteSearchResult(val note: Note, val path: String, val preview: Strin
 
 private val searchWhitespace = Regex("\\s+")
 
-/** Searches the current in-memory notes, including unsaved edits; never writes an index to the vault. */
-suspend fun searchNotes(nodes: Map<String, Node>, query: String, scope: SearchScope = SearchScope.All): List<NoteSearchResult> {
+/** Searches the current in-memory notes, including unsaved edits; never writes an index to the vault. [listAll] returns every note for an empty query. */
+suspend fun searchNotes(nodes: Map<String, Node>, query: String, scope: SearchScope = SearchScope.All, listAll: Boolean = false): List<NoteSearchResult> {
     val needle = query.trim()
-    if (needle.isEmpty()) return emptyList()
+    if (needle.isEmpty() && !listAll) return emptyList()
     val results = ArrayList<NoteSearchResult>()
     for (note in nodes.values.filterIsInstance<Note>()) {
         coroutineContext.ensureActive()

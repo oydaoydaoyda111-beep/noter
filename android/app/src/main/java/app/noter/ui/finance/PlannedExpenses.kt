@@ -197,7 +197,7 @@ fun PlannedExpensesDialog(finance: Finance, format: (Long) -> String, vm: Financ
                                 shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1.6f),
                             )
                             OutlinedTextField(
-                                value = amount, onValueChange = { amount = it.take(24) }, label = { Text("Amount") }, singleLine = true,
+                                value = amount, onValueChange = { amount = it.replace(',', '.').take(24) }, label = { Text("Amount") }, singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f),
                             )

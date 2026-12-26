@@ -42,11 +42,17 @@ private val ITALIC_UNDERSCORE = Regex("(?<![\\w_\\\\])_(?![_\\s])(.+?)(?<![\\s_]
 private val LINK = Regex("\\[([^\\]\\n]+)\\]\\(([^)\\s]*)\\)")
 private val IMAGE = Regex("^(\\s*)!\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)\\s*$")
 private val TOGGLE = Regex("^(\\s*)>(\\s?)(\\[!toggle\\])([+-])(\\s*)(.*)$", RegexOption.IGNORE_CASE)
+/** `[[target]]` or `[[target|label]]`; inside tables the pipe is escaped. */
+internal const val WIKI_LINK = "(?<!!)\\[\\[([^\\[\\]\\n|]+?)(?:\\\\?\\|([^\\[\\]\\n]*))?\\]\\]"
+internal const val BARE_URL = "https?://(?:[^\\s<>()\\[\\]|`*]|\\([^\\s<>()]*\\))+(?<![.,;:!?'\"_])"
+private val WIKI = Regex(WIKI_LINK)
+private val URL = Regex(BARE_URL)
 private val TABLE_DELIMITER = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
 
 private val markerStyle = SpanStyle(color = Marker)
 // Markers stay in the text so offsets map one to one; they are drawn transparent and almost zero width instead.
 private val hiddenStyle = SpanStyle(color = Color.Transparent, fontSize = 0.01.em, letterSpacing = 0.sp)
+private val checkboxSize = 1.15.em
 private val headingSizes = listOf(1.45f, 1.25f, 1.1f)
 
 /** Collects styles and same-length character substitutions (bullets, quote bars, rules) for the displayed text. */
@@ -214,6 +220,28 @@ fun styleMarkdown(text: String, active: IntRange? = null, layout: BlockLayout? =
     }
 }.build()
 
+/** The live preview as plain text: hidden Markdown marks and blank lines are dropped. */
+fun plainPreview(markdown: String): String {
+    val styled = styleMarkdown(markdown)
+    val hidden = BooleanArray(styled.length)
+    for (span in styled.spanStyles) if (span.item == hiddenStyle) hidden.fill(true, span.start, span.end)
+    return styled.text.filterIndexed { index, _ -> !hidden[index] }.lines().filter { it.isNotBlank() }.joinToString("\n")
+}
+
+/** The words a reader sees, for counting: no Markdown marks, list and quote glyphs, rules, fences, table lines or image names. */
+fun readableText(markdown: String): String {
+    val styled = styleMarkdown(markdown)
+    val chars = styled.text.toCharArray()
+    val hidden = BooleanArray(chars.size)
+    for ((style, start, end) in styled.spanStyles) when {
+        style == hiddenStyle -> hidden.fill(true, start, end)
+        // Completed tasks are struck through in the marker color but are still text.
+        (style.color == Marker && style.textDecoration == null) || style.color == ListMarker || style.fontSize == checkboxSize ||
+            (style.color == LinkColor && style.background == InlineCodeBackground) -> chars.fill(' ', start, end)
+    }
+    return String(chars).filterIndexed { index, _ -> !hidden[index] }.replace(Regex("\\s+"), " ").trim()
+}
+
 fun styleTableCell(text: String): AnnotatedString = Styler(text).apply {
     styleInline(this, text, 0, 0, preview = true)
 }.build()
@@ -299,7 +327,7 @@ private fun styleLine(styler: Styler, line: String, offset: Int, preview: Boolea
             val checked = mark != ' '
             styler.add(hiddenStyle, markerStart, offset + box)
             styler.chars[offset + box] = if (checked) '☑' else '☐'
-            styler.add(SpanStyle(color = if (checked) LinkColor else ListMarker, fontSize = 1.15.em), offset + box, offset + box + 1)
+            styler.add(SpanStyle(color = if (checked) LinkColor else ListMarker, fontSize = checkboxSize), offset + box, offset + box + 1)
             styler.add(hiddenStyle, offset + box + 1, offset + box + 3)
             if (checked) styler.add(SpanStyle(color = Marker, textDecoration = TextDecoration.LineThrough), offset + box + 3, offset + line.length)
             contentStart = box + 3
@@ -315,6 +343,7 @@ private fun styleLine(styler: Styler, line: String, offset: Int, preview: Boolea
 private fun styleInline(styler: Styler, line: String, offset: Int, from: Int, preview: Boolean) {
     val marker = if (preview) hiddenStyle else markerStyle
     val protected = ArrayList<IntRange>()
+    val links = ArrayList<IntRange>()
     fun free(range: IntRange) = range.first >= from && protected.none { it.first <= range.last && range.first <= it.last }
     for (match in ESCAPE.findAll(line)) if (free(match.range)) {
         styler.add(marker, offset + match.range.first, offset + match.range.first + 1)
@@ -327,11 +356,23 @@ private fun styleInline(styler: Styler, line: String, offset: Int, from: Int, pr
         styler.add(marker, offset + match.range.last + 1 - tick, offset + match.range.last + 1)
         protected += match.range
     }
+    for (match in WIKI.findAll(line)) if (free(match.range)) {
+        val label = (match.groups[2]?.takeIf { it.value.isNotBlank() } ?: match.groups[1]!!).range
+        styler.add(SpanStyle(color = LinkColor, textDecoration = TextDecoration.Underline), offset + label.first, offset + label.last + 1)
+        styler.add(marker, offset + match.range.first, offset + label.first)
+        styler.add(marker, offset + label.last + 1, offset + match.range.last + 1)
+        protected += match.range
+    }
     for (match in LINK.findAll(line)) if (free(match.range)) {
+        links += match.range
         val labelEnd = match.range.first + 1 + match.groupValues[1].length
         styler.add(SpanStyle(color = LinkColor, textDecoration = TextDecoration.Underline), offset + match.range.first + 1, offset + labelEnd)
         styler.add(marker, offset + match.range.first, offset + match.range.first + 1)
         styler.add(marker, offset + labelEnd, offset + match.range.last + 1)
+    }
+    for (match in URL.findAll(line)) if (free(match.range) && links.none { match.range.first in it }) {
+        styler.add(SpanStyle(color = LinkColor, textDecoration = TextDecoration.Underline), offset + match.range.first, offset + match.range.last + 1)
+        protected += match.range
     }
     for (match in BOLD.findAll(line)) if (free(match.range)) {
         styler.add(SpanStyle(fontWeight = FontWeight.SemiBold, color = Heading), offset + match.range.first, offset + match.range.last + 1)

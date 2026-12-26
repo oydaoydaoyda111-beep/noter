@@ -6,7 +6,7 @@ import { createNameEmojiPicker } from './emoji';
 interface DialogOptions {
   title: string;
   description?: string;
-  fields?: { name: string; label: string; value?: string; placeholder?: string; type?: string }[];
+  fields?: { name: string; label: string; value?: string; placeholder?: string; type?: string; options?: { value: string; label: string }[] }[];
   submit: string;
   danger?: boolean;
   nameEmoji?: boolean;
@@ -27,6 +27,14 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     if (options.description) form.append(el('p', 'dialog-description', options.description));
     for (const field of options.fields ?? []) {
       const label = el('label', 'field-label', field.label);
+      if (field.options) {
+        const select = el('select', 'field-input');
+        select.name = field.name;
+        for (const { value, label: text } of field.options) { const option = el('option', '', text); option.value = value; select.append(option); }
+        select.value = field.value ?? '';
+        label.append(select); form.append(label);
+        continue;
+      }
       const input = el('input', 'field-input');
       input.name = field.name;
       input.type = field.type ?? 'text';
@@ -69,7 +77,7 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     dialog.addEventListener('click', event => { if (event.target === dialog && (event.clientX < dialog.getBoundingClientRect().left || event.clientX > dialog.getBoundingClientRect().right || event.clientY < dialog.getBoundingClientRect().top || event.clientY > dialog.getBoundingClientRect().bottom)) void finish(); });
     dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
     dialog.showModal();
-    const firstInput = form.querySelector('input');
-    if (firstInput) { firstInput.focus(); firstInput.select(); } else cancel.focus();
+    const firstInput = form.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
+    if (firstInput) { firstInput.focus(); if (firstInput instanceof HTMLInputElement) firstInput.select(); } else cancel.focus();
   });
 }

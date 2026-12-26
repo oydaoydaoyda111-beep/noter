@@ -73,7 +73,7 @@ import app.noter.ui.NoterColors
 import kotlinx.coroutines.launch
 
 /** Applies an operation and saves it; reports validation or save failures through [status]. */
-private class Applier(val finance: () -> Finance, val commit: suspend (Finance) -> Boolean) {
+internal class Applier(val finance: () -> Finance, val commit: suspend (Finance) -> Boolean) {
     var status by mutableStateOf("")
     var isError by mutableStateOf(false)
     var saving by mutableStateOf(false)
@@ -148,7 +148,7 @@ private fun ManagerFrame(
 
 /** Row menu with the given actions; each action is (label, enabled, color, run). */
 @Composable
-private fun RowMenu(actions: List<MenuAction>, enabled: Boolean, label: String = "Actions") {
+internal fun RowMenu(actions: List<MenuAction>, enabled: Boolean, label: String = "Actions") {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, enabled = enabled) { Icon(Icons.Default.MoreVert, contentDescription = label) }
@@ -164,7 +164,7 @@ private fun RowMenu(actions: List<MenuAction>, enabled: Boolean, label: String =
     }
 }
 
-private class MenuAction(val label: String, val enabled: Boolean = true, val danger: Boolean = false, val run: () -> Unit)
+internal class MenuAction(val label: String, val enabled: Boolean = true, val danger: Boolean = false, val run: () -> Unit)
 
 @Composable
 private fun TextInputDialog(title: String, description: String?, fields: List<Pair<String, String>>, submit: String, onSubmit: suspend (List<String>) -> String?, onDismiss: () -> Unit) {

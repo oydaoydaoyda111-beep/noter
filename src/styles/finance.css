@@ -51,7 +51,10 @@
 .finance-welcome { max-width: 580px; margin: 60px auto; text-align: center; padding: 40px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface); }
 .finance-welcome-symbol { color: var(--accent); font-size: 48px; }
 .finance-welcome p { color: var(--text-secondary); line-height: 1.8; }
+.finance-welcome form { max-width: 320px; margin: 28px auto 0; }
+.finance-welcome form button { margin-top: 12px; }
 .finance-status { font-size: 12px; color: var(--text-muted); }
+.finance-status.has-undo { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
 .finance-status.is-error, .finance-error { color: var(--danger); }
 .finance-budgets { margin: 0 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .finance-budget-heading, .finance-budget-controls, .finance-budget-row, .finance-budget-actions, .finance-bulk-actions, .finance-bulk-toggle { display: flex; align-items: center; gap: 12px; }

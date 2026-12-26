@@ -79,19 +79,28 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.noter.model.Backlink
 import app.noter.model.Folder
 import app.noter.model.Note
+import app.noter.model.WorkspaceOps
+import app.noter.model.backlinks
+import app.noter.model.suggestNotes
+import app.noter.storage.MissingFilesException
 import app.noter.state.FinanceViewModel
 import app.noter.state.Screen
 import app.noter.ui.finance.FinanceScreen
 import app.noter.state.WorkspaceViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private sealed interface Dialog {
     data class NewNote(val parentId: String?) : Dialog
     data class NewDatabase(val parentId: String?) : Dialog
     data class NewFolder(val parentId: String?) : Dialog
     data class Rename(val id: String) : Dialog
+    data class Move(val id: String) : Dialog
     data class Delete(val id: String) : Dialog
 }
 
@@ -109,7 +118,7 @@ fun NoterApp(vm: WorkspaceViewModel, financeVm: FinanceViewModel) {
                     "Notes and finances, in one quiet workspace. Choose a folder to get started. Your Markdown files stay yours and sync with Syncthing.",
                 ) { Button(onClick = { picker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Choose workspace folder") } }
                 Screen.Failed -> Message("Could not open the workspace", vm.failure.orEmpty()) {
-                    RetryActions(onRetry = vm::reload, onChoose = { picker.launch(null) })
+                    RetryActions(onRetry = vm::reload, onChoose = { picker.launch(null) }, onOpenAnyway = (vm::openWithoutMissingFiles).takeIf { vm.missingFiles.isNotEmpty() })
                 }
                 Screen.Ready -> WorkspaceScreen(vm, financeVm) { picker.launch(null) }
             }
@@ -118,14 +127,43 @@ fun NoterApp(vm: WorkspaceViewModel, financeVm: FinanceViewModel) {
         if (failure != null && vm.screen == Screen.Ready) {
             MessageDialog("Noter", failure, "OK", null, onConfirm = vm::dismissFailure, onDismiss = vm::dismissFailure)
         }
+        if (vm.missingFiles.isNotEmpty() && vm.screen == Screen.Ready) {
+            MessageDialog(
+                "Files are missing", MissingFilesException(vm.missingFiles).message + "\n\n" + OPEN_ANYWAY_NOTE, "Open anyway", "Wait",
+                onConfirm = vm::openWithoutMissingFiles, onDismiss = vm::waitForMissingFiles,
+            )
+        }
     }
 }
 
+/** Lists every note so one can be shown on the home screen. */
 @Composable
-private fun RetryActions(onRetry: () -> Unit, onChoose: () -> Unit) {
+fun WidgetNotePicker(vm: WorkspaceViewModel, onPick: (String) -> Unit, onOpenApp: () -> Unit, onClose: () -> Unit) {
+    NoterTheme(vm.workspace.settings.accentColor) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            when (vm.screen) {
+                Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                Screen.NeedFolder -> Message("Set up Noter first", "Choose your workspace folder in Noter, then add the widget again.") {
+                    Button(onClick = onOpenApp) { Text("Open Noter") }
+                }
+                Screen.Failed -> Message("Could not open the workspace", vm.failure.orEmpty()) { Button(onClick = vm::reload) { Text("Try again") } }
+                Screen.Ready -> SearchDialog(vm.workspace, onOpen = onPick, onClose = onClose, title = "Choose a note", listAll = true)
+            }
+        }
+    }
+}
+
+private const val OPEN_ANYWAY_NOTE = "Open anyway removes the missing files from the list on all your devices. A file that arrives later appears as a note again."
+
+@Composable
+private fun RetryActions(onRetry: () -> Unit, onChoose: () -> Unit, onOpenAnyway: (() -> Unit)?) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onRetry) { Text("Try again") }
         Button(onClick = onChoose) { Text("Choose another folder") }
+        if (onOpenAnyway != null) {
+            TextButton(onClick = onOpenAnyway) { Text("Open anyway") }
+            Text(OPEN_ANYWAY_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -160,7 +198,14 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
     val showingFinance = vm.section == "finance"
     var financeManager by remember { mutableStateOf<FinanceManager?>(null) }
     var financeMenu by remember { mutableStateOf(false) }
+    val histories = remember(vm.treeUri) { EditorHistories() }
     val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(vm.openedFromWidget) {
+        if (!vm.openedFromWidget) return@LaunchedEffect
+        settingsOpen = false; searchOpen = false; dialog = null
+        drawer.snapTo(DrawerValue.Closed)
+        vm.widgetOpenHandled()
+    }
 
     if (settingsOpen) {
         BackHandler { settingsOpen = false }
@@ -185,6 +230,7 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                     onNewNote = { dialog = Dialog.NewNote(it) },
                     onNewFolder = { dialog = Dialog.NewFolder(it) },
                     onRename = { dialog = Dialog.Rename(it) },
+                    onMove = { dialog = Dialog.Move(it) },
                     onDelete = { dialog = Dialog.Delete(it) },
                 )
             }
@@ -209,6 +255,8 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                                 DropdownMenu(expanded = financeMenu, onDismissRequest = { financeMenu = false }) {
                                     DropdownMenuItem(text = { Text("Manage accounts") }, onClick = { financeMenu = false; financeManager = FinanceManager.Accounts })
                                     DropdownMenuItem(text = { Text("Manage categories") }, onClick = { financeMenu = false; financeManager = FinanceManager.Categories })
+                                    DropdownMenuItem(text = { Text("Budgets") }, onClick = { financeMenu = false; financeManager = FinanceManager.Budgets })
+                                    DropdownMenuItem(text = { Text("Monthly reports") }, onClick = { financeMenu = false; financeManager = FinanceManager.Reports })
                                     DropdownMenuItem(text = { Text("Planned expenses") }, onClick = { financeMenu = false; financeManager = FinanceManager.Planned })
                                     DropdownMenuItem(text = { Text("Reload synced files") }, onClick = { financeMenu = false; financeVm.reload() })
                                 }
@@ -295,10 +343,19 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                         TextButton(onClick = { scope.launch { drawer.open() } }) { Text("Browse notes") }
                     }
                 } else {
+                    var backlinks by remember(active.id) { mutableStateOf(emptyList<Backlink>()) }
+                    LaunchedEffect(active.id, workspace.nodes) {
+                        delay(300)
+                        backlinks = withContext(Dispatchers.Default) { backlinks(workspace.nodes, active.id) }
+                    }
                     EditorPane(
                         active, vm.loadGeneration, workspace.settings, onChange = { vm.edit(active.id, it) },
                         saveImage = { bytes, mime -> vm.saveImage(active.id, bytes, mime) },
                         loadImage = { link -> vm.loadImage(active.id, link) },
+                        histories = histories,
+                        openNote = vm::openLink,
+                        suggestNotes = { suggestNotes(workspace.nodes, active.id, it) },
+                        backlinks = backlinks, openBacklink = vm::openNote,
                     )
                 }
             }
@@ -316,6 +373,10 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
         is Dialog.NewDatabase -> NameDialog("New database", "", "Create", { vm.createDatabase(it, current.parentId); vm.showSection("notes"); dialog = null }, { dialog = null })
         is Dialog.NewFolder -> NameDialog("New folder", "", "Create", { vm.createFolder(it, current.parentId); dialog = null }, { dialog = null })
         is Dialog.Rename -> NameDialog("Rename", workspace.nodes[current.id]?.name.orEmpty(), "Rename", { vm.rename(current.id, it); dialog = null }, { dialog = null })
+        is Dialog.Move -> MoveDialog(
+            workspace.nodes[current.id]?.name.orEmpty(), remember(workspace, current) { WorkspaceOps.moveTargets(workspace, current.id) },
+            onMove = { vm.move(current.id, it); dialog = null }, onDismiss = { dialog = null },
+        )
         is Dialog.Delete -> {
             val node = workspace.nodes[current.id]
             val extra = if (node is Folder) " and everything inside it" else ""
@@ -327,7 +388,7 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
         null -> {}
     }
 
-    if (vm.conflict != null && !conflictDismissed && !vm.recovering) {
+    if (vm.conflict != null && !conflictDismissed && !vm.recovering && vm.missingFiles.isEmpty()) {
         MessageDialog(
             "Keep both versions", "Keep your changed notes as Markdown copies in a Recovered edits folder, and back up your full workspace before loading synced files.",
             "Keep edits and reload", "Keep editing", { conflictDismissed = true; vm.keepEditsAndReload() }, { conflictDismissed = true },

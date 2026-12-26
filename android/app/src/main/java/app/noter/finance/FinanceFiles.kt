@@ -48,7 +48,7 @@ class FinanceFiles(private val saf: Saf) {
         }
         val hint = hash.digest().joinToString("") { "%02x".format(it) }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (force || metadataHint != hint || contentRevision == null || now - lastAudit >= 60_000) {
+        if (force || metadataHint != hint || contentRevision == null || now - lastAudit >= 600_000) {
             val contents = MessageDigest.getInstance("SHA-256")
             var remaining = MAX_LOGS
             for (entry in logEntries()) {
@@ -83,6 +83,17 @@ class FinanceFiles(private val saf: Saf) {
         observedLogs = logHashes
         observedTemplate = template?.let(::sha256)
         return FinanceRaw(logs, legacy, template)
+    }
+
+    /** Replaces this device's log with an equivalent shorter one; the original stays in a dated trash folder for 30 days. */
+    fun compact(device: String, text: String) {
+        val name = "log-$device.jsonl"
+        val loaded = observedLogs ?: return
+        val old = saf.resolve("$LOGS/$name")?.takeIf { !it.isDir }?.let { saf.read(it.doc, MAX_LOGS) } ?: return
+        if (sha256(old) != loaded[name]) return
+        saf.writeAtomic(".noter/trash/${System.currentTimeMillis()}-${UUID.randomUUID()}/finance/$name", old, mustBeAbsent = true)
+        saf.writeAtomic("$LOGS/$name", text.toByteArray(), expected = old)
+        observedLogs = loaded + (name to sha256(text.toByteArray()))
     }
 
     /** Appends one batch line to this device's log; a replaced workbook template is written first. */
