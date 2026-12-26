@@ -353,7 +353,7 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                         saveImage = { bytes, mime -> vm.saveImage(active.id, bytes, mime) },
                         loadImage = { link -> vm.loadImage(active.id, link) },
                         histories = histories,
-                        openNote = vm::openLink,
+                        openNote = vm::openLink, openFile = { vm.openFile(active.id, it) },
                         suggestNotes = { suggestNotes(workspace.nodes, active.id, it) },
                         backlinks = backlinks, openBacklink = vm::openNote,
                     )

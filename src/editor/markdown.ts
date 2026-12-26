@@ -1,5 +1,6 @@
 import { createDatabaseBlock } from '../database/database';
 import { readDatabase } from '../database/model';
+import { noteFile } from '../state/links';
 
 const BLOCK_START = /^(?:\s{0,3}#{1,3}\s|\s*(?:`{3,}|~{3,})|\s*>|\s*(?:[-+*]|\d+[.)])\s|\s*(?:-{3,}|\*{3,}|_{3,})\s*$)/;
 const LIST_ITEM = /^(\s*)([-+*]|\d+[.)])\s+(.*)$/;
@@ -20,6 +21,15 @@ export function noteLink(target: string, label?: string): HTMLElement {
   link.dataset.target = target;
   if (label && label !== target) link.dataset.label = label;
   link.textContent = label || target.split('#')[0].split('/').pop() || target;
+  return link;
+}
+
+const FILE_LINK = /^\[([^\]\n]+)\]\((<[^<>\n]+>|(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\)/;
+
+/** A Markdown link to a note file; the original text is kept so saving does not rewrite it. */
+function fileLink(source: string, label: string, address: string): HTMLElement {
+  const link = noteLink(address);
+  link.dataset.markdown = source; link.replaceChildren(inlineDom(label));
   return link;
 }
 
@@ -168,6 +178,10 @@ export function inlineDom(text: string): DocumentFragment {
         if (match[3]) link.title = match[3];
         link.append(inlineDom(match[1]));
         fragment.append(link); index += match[0].length; continue;
+      }
+      const file = text[index - 1] === '!' ? null : text.slice(index).match(FILE_LINK);
+      if (file && noteFile(file[2])) {
+        flush(); fragment.append(fileLink(file[0], file[1], file[2])); index += file[0].length; continue;
       }
     }
     plain += text[index++];
@@ -368,6 +382,8 @@ function inlineMarkdown(node: Node, escapes: string): string {
     }
     case 'UL': case 'OL': return '';
     case 'SPAN': {
+      const source = node.classList.contains('note-link') ? node.getAttribute('data-markdown') : null;
+      if (source) return source;
       const target = node.classList.contains('note-link') ? node.getAttribute('data-target') : null;
       if (target) { const label = node.getAttribute('data-label'); return `[[${target}${label ? `|${label}` : ''}]]`; }
       return content;

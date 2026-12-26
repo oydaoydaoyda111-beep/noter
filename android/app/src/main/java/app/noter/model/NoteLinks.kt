@@ -103,6 +103,21 @@ private fun rewriteLines(markdown: String, replace: (String) -> String): String 
     }
 }
 
+/** The path in a relative Markdown link to a note file, or null for any other address. */
+fun noteFile(address: String): String? =
+    address.takeWhile { it != '?' && it != '#' }.takeIf { !FIXED_ADDRESS.containsMatchIn(address) && NOTE_SUFFIX.containsMatchIn(it) }
+
+/** The note a relative link such as `../Work/Plan.md` in note [from] points to. */
+fun findFile(nodes: Map<String, Node>, from: String, address: String): String? {
+    val path = noteFile(address) ?: return null
+    val target = filePath(nodes, from).dropLast(1).toMutableList()
+    for (segment in path.split('/')) {
+        if (segment == "..") { if (target.isEmpty()) return null; target.removeAt(target.lastIndex) } else if (segment != ".") target += decodeSegment(segment)
+    }
+    val wanted = target.joinToString("/").dropLast(3)
+    return nodes.values.firstOrNull { it is Note && filePath(nodes, it.id).joinToString("/").equals(wanted, ignoreCase = true) }?.id
+}
+
 /** A note's folders and name as they are on disk. shortcut: ignores the "(2)" added when two names give the same file; use the manifest paths if that matters. */
 private fun filePath(nodes: Map<String, Node>, id: String): List<String> = notePath(nodes, id).split('/').map { name ->
     name.map { if (it.isISOControl() || it in "<>:\"|?*\\") '_' else it }.joinToString("").trim().trimEnd('.', ' ')

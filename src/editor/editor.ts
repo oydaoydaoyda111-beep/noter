@@ -90,7 +90,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     replaceTextBefore(range, block, typed, fragment); change(); rememberSelection();
   }, () => !composing) : null;
   function hydrateLinks() {
-    for (const link of root.querySelectorAll<HTMLElement>('.note-link')) link.classList.toggle('is-missing', !links?.resolve(link.dataset.target ?? ''));
+    for (const link of root.querySelectorAll<HTMLElement>('.note-link')) link.classList.toggle('is-missing', !links?.resolve(link.dataset.target ?? '', !!link.dataset.markdown));
   }
   const slashMenu = createSlashMenu(root, (style, range) => {
     history.record(true); range.deleteContents(); range.collapse(true); setRange(range);
@@ -628,7 +628,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     }
     const element = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
     if (element?.closest('code,a')) return;
-    for (const pattern of [/\[\[[^[\]\n|]+(?:\|[^[\]\n]+)?\]\]$/, /\*\*[^*\n]+\*\*$/, /(?<!\*)\*[^*\n]+\*$/, /`[^`\n]+`$/, /\[[^\]\n]+\]\([^\s)]+\)$/]) {
+    for (const pattern of [/\[\[[^[\]\n|]+(?:\|[^[\]\n]+)?\]\]$/, /\*\*[^*\n]+\*\*$/, /(?<!\*)\*[^*\n]+\*$/, /`[^`\n]+`$/, /\[[^\]\n]+\]\((?:<[^<>\n]+>|[^\s)]+)\)$/]) {
       const match = before.match(pattern);
       if (match && before[(match.index ?? 0) - 1] !== '\\') {
         replaceTextBefore(range, block, match[0].length, inlineDom(match[0])); break;
@@ -1354,9 +1354,9 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     const units = blocks ? [...selectedBlocks] : hasText ? targetUnits() : clicked ? [clicked] : [];
     const inCode = !!currentBlock(root)?.closest('pre');
     const items: MenuItem[] = [];
-    const noteTarget = target.closest<HTMLElement>('.note-link')?.dataset.target;
+    const chip = target.closest<HTMLElement>('.note-link'), noteTarget = chip?.dataset.target;
     const href = safeUrl(target.closest('a')?.getAttribute('href') ?? '');
-    if (noteTarget && links) items.push({ label: 'Open linked note', icon: 'arrow', action: () => links.open(noteTarget) });
+    if (noteTarget && links) items.push({ label: 'Open linked note', icon: 'arrow', action: () => links.open(noteTarget, !!chip.dataset.markdown) });
     if (href) items.push({ label: 'Open link', icon: 'arrow', action: () => void openExternal(href).catch(() => {}) }, { label: 'Copy link address', icon: 'link', action: () => void copyText(href).catch(() => {}) });
     const clipboard = (command: 'cut' | 'copy') => () => {
       if (blocks) { const chosen = [...units]; void copyUnits(chosen).then(() => { if (command === 'cut') deleteUnits(chosen); }); return; }
@@ -1397,8 +1397,8 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     if (units.length > 1) selectBlocks(units);
   });
   root.addEventListener('click', event => {
-    const noteTarget = (event.target as Element).closest<HTMLElement>('.note-link')?.dataset.target;
-    if (noteTarget && links) { event.preventDefault(); links.open(noteTarget); return; }
+    const chip = (event.target as Element).closest<HTMLElement>('.note-link'), noteTarget = chip?.dataset.target;
+    if (noteTarget && links) { event.preventDefault(); links.open(noteTarget, !!chip.dataset.markdown); return; }
     const control = gutterControl(event);
     if (control) { event.preventDefault(); if (control.tagName === 'LI') toggleTask(control); else toggleOpen(control.parentElement!); return; }
     const link = (event.target as Element).closest('a');

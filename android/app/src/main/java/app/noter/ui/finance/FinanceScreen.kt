@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -240,7 +243,7 @@ private fun Welcome(vm: FinanceViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun Overview(
     vm: FinanceViewModel,
@@ -277,7 +280,16 @@ private fun Overview(
         listState.scrollToItem(2)
         onReportShown()
     }
+    var heldRow by remember { mutableStateOf<String?>(null) }
+    val heldPlace = remember { BringIntoViewRequester() }
+    // The selection bar takes space below the list and could hide the row that was just held.
+    LaunchedEffect(selected.isEmpty()) {
+        if (selected.isEmpty()) return@LaunchedEffect
+        withFrameNanos { }
+        heldPlace.bringIntoView()
+    }
     fun toggle(row: Transaction) {
+        if (selected.isEmpty()) heldRow = row.id
         val entries = transactionSelection(finance, setOf(row.id))
         onSelect(if (row.id in selected) selected - entries else selected + entries)
     }
@@ -299,15 +311,6 @@ private fun Overview(
     val busy = vm.busy
 
     Column(Modifier.fillMaxSize()) {
-    if (selected.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.primaryContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onSelect(emptySet()) }) { Icon(Icons.Default.Close, contentDescription = "Clear selection") }
-            Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { onSelect(selected + transactionSelection(finance, rows.mapTo(HashSet()) { it.id })) }, enabled = rows.any { it.id !in selected }) { Text("Select all") }
-            IconButton(onClick = onBulkEdit, enabled = !busy) { Icon(Icons.Default.Edit, contentDescription = "Edit selected transactions") }
-            IconButton(onClick = onBulkDelete, enabled = !busy) { Icon(Icons.Default.Delete, contentDescription = "Delete selected transactions") }
-        }
-    }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         item {
             Column(
@@ -452,7 +455,7 @@ private fun Overview(
                 FieldGroup {
                     dayRows.forEachIndexed { index, row ->
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        TransactionRow(row, format, compact, selected = row.id in selected, onLongClick = { toggle(row) }) { if (selected.isEmpty()) onRow(row) else toggle(row) }
+                        TransactionRow(row, format, compact, if (row.id == heldRow) Modifier.bringIntoViewRequester(heldPlace) else Modifier, selected = row.id in selected, onLongClick = { toggle(row) }) { if (selected.isEmpty()) onRow(row) else toggle(row) }
                     }
                 }
             }
@@ -469,6 +472,16 @@ private fun Overview(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
             )
+        }
+    }
+    // Below the list, so that selecting a row does not move it.
+    if (selected.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onSelect(emptySet()) }) { Icon(Icons.Default.Close, contentDescription = "Clear selection") }
+            Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onSelect(selected + transactionSelection(finance, rows.mapTo(HashSet()) { it.id })) }, enabled = rows.any { it.id !in selected }) { Text("Select all") }
+            IconButton(onClick = onBulkEdit, enabled = !busy) { Icon(Icons.Default.Edit, contentDescription = "Edit selected transactions") }
+            IconButton(onClick = onBulkDelete, enabled = !busy) { Icon(Icons.Default.Delete, contentDescription = "Delete selected transactions") }
         }
     }
     if (vm.deleted.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -495,9 +508,9 @@ private fun Overview(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TransactionRow(row: Transaction, format: (Long) -> String, compact: Boolean, selected: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun TransactionRow(row: Transaction, format: (Long) -> String, compact: Boolean, modifier: Modifier, selected: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).semantics { this.selected = selected }
+        modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).semantics { this.selected = selected }
             .combinedClickable(role = Role.Button, onClickLabel = "Transaction actions", onLongClickLabel = "Select transaction", onLongClick = onLongClick, onClick = onClick)
             .heightIn(min = if (compact) 64.dp else 76.dp).padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,

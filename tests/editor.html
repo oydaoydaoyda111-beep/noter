@@ -107,7 +107,7 @@ try {
   const F = String.fromCharCode(96).repeat(3);
   const samples = {
     frontmatter: '---\ntitle: Plan\ntags: [a, b]\n---\n\nText', heading: '#### Fourth level', tag: 'Some #tag and a_b_c',
-    callout: '> [!note] Title\n> Body #tag', relative: '[Doc](../files/My_doc.md "Read me")', url: 'https://example.com/a_b_c and <https://x.y>',
+    callout: '> [!note] Title\n> Body #tag', relative: '[Doc](../files/My_doc.md "Read me")', spaced: '- [**My** plan](<My plan.md#Part>) and ![x](y.md)', cellLink: '| a |\n| --- |\n| [p\\|q](Plan.md) |', url: 'https://example.com/a_b_c and <https://x.y>',
     footnote: 'Text[^1]\n\n[^1]: Note', tildes: '~~~js title=x\nconst a = 1;\n~~~', info: F + 'js {1,2}\nconst a = 1;\n' + F,
     indented: '    indented code\n\n    second', html: '<div class="x">Hi</div>', bullets: '* one\n* two *it*', setext: 'Title\n=====\n\nText',
     escaped: 'Keep \\*stars\\* and \\#hash', table: '|a|b|\n|--|:-:|\n|1|x\\|y|', parens: '[Wiki](https://en.wikipedia.org/wiki/A_(b))', rule: 'A\n\n***\n\nB',
@@ -122,7 +122,11 @@ try {
   }
   // An edited block keeps its meaning and gains only the backslashes it needs.
   const edited = (text, typed) => { editor.load('edit-' + ++note, text); root.focus(); caret(root.firstElementChild); insert(typed); return editor.markdown; };
-  equal(edited('See #tag, a_b and [x](y.md)', ' ok'), 'See #tag, a_b and [x](y.md) ok', 'edited text gains no backslashes');
+  equal(edited('See #tag, a_b and [x](y.md), then', ' ok'), 'See #tag, a_b and [x](y.md), then ok', 'edited text gains no backslashes');
+  equal(root.querySelector('.note-link')?.dataset.target, 'y.md', 'a link to a note file opens as a note link');
+  editor.load('edit-' + ++note, 'See [x](y.md)'); root.focus();
+  const afterLink = document.createRange(); afterLink.selectNodeContents(root.firstElementChild); afterLink.collapse(false); setRange(afterLink); insert(' ok');
+  equal(editor.markdown, 'See [x](y.md) ok', 'typing after a note file link');
   equal(edited('#### Four', '!'), '#### Four!', 'edited fourth-level heading');
   equal(edited('Not \\*bold\\* #tag', '.'), 'Not \\*bold\\* #tag.', 'needed escapes stay');
   equal(markdownToDom('---\na: 1\n---\nText').firstElementChild.className, 'frontmatter', 'properties block');

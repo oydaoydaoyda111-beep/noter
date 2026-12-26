@@ -2,6 +2,7 @@ package app.noter.ui.editor
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import app.noter.model.noteFile
 
 enum class BlockStyle(val label: String, val hint: String, val badge: String, val keywords: String) {
     Text("Text", "A simple paragraph", "T", "paragraph plain text"),
@@ -32,7 +33,7 @@ private val RULE_LINE = Regex("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
 private val SLASH = Regex("^/([^\\n/]{0,30})$")
 private val OPEN_LINK = Regex("(?<![\\\\!])\\[\\[([^\\[\\]\\n|]{0,60})$")
 
-private val LINK_TOKEN = Regex("\\\\.|(`+)(?!`).*?(?<!`)\\1(?!`)|!\\[[^\\]\\n]*\\]\\([^)\\n]*\\)|$WIKI_LINK|\\[[^\\]\\n]+\\]\\(([^)\\s]*)\\)|($BARE_URL)")
+private val LINK_TOKEN = Regex("\\\\.|(`+)(?!`).*?(?<!`)\\1(?!`)|!\\[[^\\]\\n]*\\]\\([^)\\n]*\\)|$WIKI_LINK|\\[[^\\]\\n]+\\]\\((<[^<>\\n]+>|[^)\\s]*)\\)|($BARE_URL)")
 private val WEB_ADDRESS = Regex("^(?:https?://|mailto:)", RegexOption.IGNORE_CASE)
 private val ESCAPED = Regex("\\\\([\\\\`*_{}\\[\\]()#+.!<>~-])")
 
@@ -133,17 +134,18 @@ fun imageAt(text: String, offset: Int): Pair<String, Int>? {
     return match.groupValues[1] to start + line.lastIndexOf(')')
 }
 
-/** A web address, or a note name when [note] is true. */
-class LinkTarget(val target: String, val note: Boolean)
+/** A web address, a note name when [note] is true, or the path of a note file when [file] is true. */
+class LinkTarget(val target: String, val note: Boolean, val file: Boolean = false)
 
 /** The web or note link whose Markdown covers the character at [offset]; code and images are not links. */
 fun linkAt(text: String, offset: Int): LinkTarget? {
     val start = lineStart(text, offset)
     val match = LINK_TOKEN.findAll(text.substring(start, lineEnd(text, start))).firstOrNull { offset - start in it.range } ?: return null
     val note = match.groupValues[2]
-    val address = match.groupValues[4].ifEmpty { match.groupValues[5] }.replace(ESCAPED, "$1")
-    if ((note.isEmpty() && !WEB_ADDRESS.containsMatchIn(address)) || insideFence(text, start)) return null
-    return if (note.isNotEmpty()) LinkTarget(note, true) else LinkTarget(address, false)
+    val address = match.groupValues[4].removeSurrounding("<", ">").ifEmpty { match.groupValues[5] }.replace(ESCAPED, "$1")
+    val file = noteFile(address) != null
+    if ((note.isEmpty() && !file && !WEB_ADDRESS.containsMatchIn(address)) || insideFence(text, start)) return null
+    return if (note.isNotEmpty()) LinkTarget(note, true) else LinkTarget(address, false, file)
 }
 
 /** Splits a note into movable blocks: code fences, quotes/toggles, tables, list items with their nested lines, headings, rules, images, and paragraphs. */

@@ -12,6 +12,14 @@ export function notePath(nodes: Nodes, id: string): string {
   return names.join('/');
 }
 
+const FIXED_ADDRESS = /^(?:[a-z][a-z\d+.-]*:|[#/\\?])/i;
+
+/** The path in a relative Markdown link to a note file, or null for any other address. */
+export function noteFile(address: string): string | null {
+  const url = address.startsWith('<') ? address.slice(1, -1) : address, path = url.replace(/[?#].*$/, '');
+  return !FIXED_ADDRESS.test(url) && /\.md$/i.test(path) ? path : null;
+}
+
 const notesIn = (nodes: Nodes) => Object.values(nodes).filter((node): node is Note => node.type === 'note');
 
 /** Obsidian-style targets: a note name, or a folder path when names repeat; headings after # are ignored. */
@@ -47,6 +55,20 @@ function rewriteLines(markdown: string, replace: (line: string) => string): stri
 /** A note's folders and name as they are on disk. shortcut: ignores the "(2)" added when two names give the same file; use the manifest paths if that matters. */
 function filePath(nodes: Nodes, id: string): string[] {
   return notePath(nodes, id).split('/').map(name => name.replace(/[\u0000-\u001f\u007f-\u009f<>:"|?*\\]/g, '_').trim().replace(/[. ]+$/, ''));
+}
+
+/** Finds the note a relative link such as `../Work/Plan.md` in note [from] points to. */
+export function fileResolver(nodes: Nodes) {
+  const files = new Map(notesIn(nodes).map(note => [filePath(nodes, note.id).join('/').toLowerCase(), note.id]));
+  return (from: string, address: string): string | null => {
+    const path = noteFile(address), target = filePath(nodes, from).slice(0, -1);
+    if (!path) return null;
+    for (const segment of path.split('/')) {
+      if (segment === '..') { if (!target.length) return null; target.pop(); }
+      else if (segment !== '.') target.push(decoded(segment));
+    }
+    return files.get(target.join('/').slice(0, -3).toLowerCase()) ?? null;
+  };
 }
 
 export interface Backlink { id: string; name: string; context: string }
@@ -123,7 +145,7 @@ export function rebaseLinks(markdown: string, from: string[], to: string[], loca
   return rewriteLines(markdown, line => line.replace(RELATIVE_LINK, (match, _ticks, start?: string, destination?: string) => {
     if (!start || !destination) return match;
     const angled = destination.startsWith('<'), url = angled ? destination.slice(1, -1) : destination;
-    if (/^(?:[a-z][a-z\d+.-]*:|[#/\\?])/i.test(url)) return match;
+    if (FIXED_ADDRESS.test(url)) return match;
     const [, path, suffix] = url.match(/^([^?#]*)(.*)$/)!;
     const encode = (name: string) => angled ? name : encodeURIComponent(name).replace(/\(/g, '%28').replace(/\)/g, '%29');
     const resolve = (folder: string[]) => {

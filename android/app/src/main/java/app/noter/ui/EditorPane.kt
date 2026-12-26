@@ -237,6 +237,7 @@ fun EditorPane(
     loadImage: suspend (String) -> ByteArray = { throw IllegalStateException("Images are not available here.") },
     histories: EditorHistories = remember { EditorHistories() },
     openNote: (String) -> Unit = {},
+    openFile: (String) -> Unit = {},
     suggestNotes: (String) -> List<NoteMatch> = { emptyList() },
     backlinks: List<Backlink> = emptyList(),
     openBacklink: (String) -> Unit = {},
@@ -319,9 +320,11 @@ fun EditorPane(
     var linkError by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     val latestOpenNote by rememberUpdatedState(openNote)
+    val latestOpenFile by rememberUpdatedState(openFile)
     fun follow(link: LinkTarget) {
         focusManager.clearFocus()
         if (link.note) return latestOpenNote(link.target)
+        if (link.file) return latestOpenFile(link.target)
         try {
             uriHandler.openUri(safeUrl(link.target) ?: throw IllegalArgumentException("Invalid address"))
         } catch (_: Exception) {

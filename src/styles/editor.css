@@ -76,6 +76,7 @@
 .editor .is-block-selected { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent); }
 .editor li.is-block-selected { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .editor .note-link { color: #b1cfdc; border-bottom: 1px solid #b1cfdc66; cursor: pointer; white-space: nowrap; }
+.editor .note-link[data-markdown] { white-space: normal; }
 .editor .note-link::before { content: '↗ '; font-size: .8em; color: #7f9bad; }
 .editor .note-link:hover { border-bottom-color: #b1cfdc; }
 .editor .note-link.is-missing { color: #9aa7b2; border-bottom-style: dashed; }

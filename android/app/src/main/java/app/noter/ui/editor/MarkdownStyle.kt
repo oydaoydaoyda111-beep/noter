@@ -39,7 +39,7 @@ private val CODE_SPAN = Regex("(`+)(.+?)\\1")
 private val BOLD = Regex("(\\*\\*|__)(?=\\S)(.+?)(?<=\\S)\\1")
 private val ITALIC_STAR = Regex("(?<![*\\\\])\\*(?![*\\s])(.+?)(?<![\\s*\\\\])\\*(?!\\*)")
 private val ITALIC_UNDERSCORE = Regex("(?<![\\w_\\\\])_(?![_\\s])(.+?)(?<![\\s_])_(?![\\w_])")
-private val LINK = Regex("\\[([^\\]\\n]+)\\]\\(([^)\\s]*)\\)")
+private val LINK = Regex("\\[([^\\]\\n]+)\\]\\((<[^<>\\n]+>|[^)\\s]*)\\)")
 private val IMAGE = Regex("^(\\s*)!\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)\\s*$")
 private val TOGGLE = Regex("^(\\s*)>(\\s?)(\\[!toggle\\])([+-])(\\s*)(.*)$", RegexOption.IGNORE_CASE)
 /** `[[target]]` or `[[target|label]]`; inside tables the pipe is escaped. */

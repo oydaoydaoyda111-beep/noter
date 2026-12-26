@@ -4,8 +4,9 @@ import { currentBlock, selectionRange, textBeforeCaret } from './selection';
 export interface NoteMatch { target: string; name: string; detail: string }
 export interface NoteLinks {
   search(query: string): NoteMatch[];
-  resolve(target: string): string | null;
-  open(target: string): void;
+  /** [file] marks a Markdown link to a note file instead of a `[[Note]]` target. */
+  resolve(target: string, file: boolean): string | null;
+  open(target: string, file: boolean): void;
 }
 
 /** Suggests notes after `[[`; picking one replaces the typed `[[query` with a note link. */

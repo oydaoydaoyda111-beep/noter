@@ -3,7 +3,7 @@ import { missingFilesNotice } from './desktop/startup';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { createStore } from './state/workspace';
-import { backlinks, notePath as pathOf, noteResolver } from './state/links';
+import { backlinks, fileResolver, notePath as pathOf, noteResolver } from './state/links';
 import { applyView, storage, validateWorkspace } from './storage/storage';
 import { createEditor } from './editor/editor';
 import { createTree } from './tree/tree';
@@ -158,6 +158,8 @@ export async function startApp(mount: HTMLElement) {
   const allNotes = () => Object.values(store.workspace.nodes).filter((node): node is Note => node.type === 'note');
   let resolver: ReturnType<typeof noteResolver> | null = null;
   const resolveNote = (target: string) => (resolver ??= noteResolver(store.workspace.nodes))(target)?.id ?? null;
+  let files: ReturnType<typeof fileResolver> | null = null;
+  const resolveFile = (address: string) => store.activeNote ? (files ??= fileResolver(store.workspace.nodes))(store.activeNote.id, address) : null;
   const noteLinks: NoteLinks = {
     search(query) {
       const needle = query.toLowerCase();
@@ -168,10 +170,11 @@ export async function startApp(mount: HTMLElement) {
         .filter(entry => entry.rank < 2).sort((a, b) => a.rank - b.rank || a.note.name.localeCompare(b.note.name)).slice(0, 8)
         .map(({ note }) => ({ target: (names.get(note.name.toLowerCase()) ?? 0) > 1 ? notePath(note.id) : note.name, name: note.name, detail: store.path(note.id).join(' / ') || 'Workspace' }));
     },
-    resolve: resolveNote,
-    open(target) {
-      const id = resolveNote(target);
+    resolve: (target, file) => file ? resolveFile(target) : resolveNote(target),
+    open(target, file) {
+      const id = file ? resolveFile(target) : resolveNote(target);
       if (id) { open(id); return; }
+      if (file) { notify('This note is not in the workspace.'); return; }
       const name = target.split('#')[0].split('/').pop()?.trim();
       if (name) { section(false); store.create('note', name, null); }
     },
@@ -319,7 +322,7 @@ export async function startApp(mount: HTMLElement) {
   }
 
   store.subscribe(change => {
-    if (change === 'structure' || change === 'reset') resolver = null;
+    if (change === 'structure' || change === 'reset') { resolver = null; files = null; }
     if (applyingDisk) {
       // Incoming changes to other notes must not reset the caret, selection or undo history of the open note.
       if (!keepEditorOnReload) { editor.reset(); scrollPositions.clear(); shownNoteId = null; }
