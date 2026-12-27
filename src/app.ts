@@ -196,8 +196,9 @@ export async function startApp(mount: HTMLElement) {
       container.append(item);
     }
   }
+  let statsTimer: ReturnType<typeof setTimeout> | undefined;
   let backlinkTimer: ReturnType<typeof setTimeout> | undefined;
-  const scheduleBacklinks = () => { clearTimeout(backlinkTimer); backlinkTimer = setTimeout(renderBacklinks, 400); };
+  const scheduleBacklinks = (wait = 400) => { clearTimeout(backlinkTimer); backlinkTimer = setTimeout(renderBacklinks, wait); };
 
   let creatingNote = false;
   async function createNote(parentId: string | null) {
@@ -309,12 +310,14 @@ export async function startApp(mount: HTMLElement) {
     if (shownNoteId !== (note?.id ?? null)) {
       if (shownNoteId) scrollPositions.set(shownNoteId, scroller.scrollTop);
       editor.load(note?.id ?? null, note?.markdown);
+      get('backlinks').hidden = true;
       shownNoteId = note?.id ?? null;
       scroller.scrollTop = shownNoteId ? scrollPositions.get(shownNoteId) ?? 0 : 0;
       if (note) animateDocument(documentPage);
     }
     updateStats();
-    renderBacklinks();
+    // Reading every note for links must not delay showing this one.
+    scheduleBacklinks(30);
     if (showingFinance) document.title = 'Finance — Noter';
   }
 
@@ -351,7 +354,7 @@ export async function startApp(mount: HTMLElement) {
     }
     if (change === 'structure') { tree.render(); tabs.render(); search.render(); renderNote(); renderCount(); persistView(); editor.refreshLinks(); }
     if (change === 'relinked') { const position = scroller.scrollTop; editor.load(shownNoteId, store.activeNote?.markdown, true); scroller.scrollTop = position; }
-    if (change === 'content') { updateStats(); scheduleBacklinks(); if (get<HTMLInputElement>('search').value.trim()) search.render(); }
+    if (change === 'content') { clearTimeout(statsTimer); statsTimer = setTimeout(updateStats, 150); scheduleBacklinks(); if (get<HTMLInputElement>('search').value.trim()) search.render(); }
     if (change === 'settings') { applySettings(store.workspace.settings); finance.refresh(); }
     scheduleSave();
   });

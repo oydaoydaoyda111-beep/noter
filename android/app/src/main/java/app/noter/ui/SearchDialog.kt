@@ -45,6 +45,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,6 +114,7 @@ fun SearchDialog(workspace: Workspace, onOpen: (String) -> Unit, onClose: () -> 
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         )
+                        val mark = SpanStyle(color = MaterialTheme.colorScheme.primary, background = MaterialTheme.colorScheme.primaryContainer)
                         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(matches, key = { it.note.id }) { result ->
                                 Surface(
@@ -119,8 +123,8 @@ fun SearchDialog(workspace: Workspace, onOpen: (String) -> Unit, onClose: () -> 
                                     modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
                                 ) {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(result.note.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        if (result.preview.isNotEmpty()) Text(result.preview, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        Text(highlight(result.note.name, needle, mark), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (result.preview.isNotEmpty()) Text(highlight(result.preview, needle, mark), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                         Text(result.path.ifEmpty { "Workspace" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
@@ -130,6 +134,15 @@ fun SearchDialog(workspace: Workspace, onOpen: (String) -> Unit, onClose: () -> 
                 }
             }
         }
+    }
+}
+
+private fun highlight(text: String, needle: String, mark: SpanStyle): AnnotatedString = buildAnnotatedString {
+    append(text)
+    var index = if (needle.isEmpty()) -1 else text.indexOf(needle, ignoreCase = true)
+    while (index >= 0) {
+        addStyle(mark, index, index + needle.length)
+        index = text.indexOf(needle, index + needle.length, ignoreCase = true)
     }
 }
 

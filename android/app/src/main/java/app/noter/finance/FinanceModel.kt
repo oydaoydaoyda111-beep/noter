@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
 
@@ -272,8 +273,13 @@ fun deleteCategory(finance: Finance, name: String, subcategory: String? = null):
 
 // Display
 
+// Creating a formatter is slow, and searching formats every transaction. Formatters are not thread-safe.
+private val amountFormat = ThreadLocal<Pair<Locale, NumberFormat>>()
+
 fun formatAmount(cents: Long, currency: String): String {
-    val format = NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }
+    val locale = Locale.getDefault()
+    val format = amountFormat.get()?.takeIf { it.first == locale }?.second
+        ?: NumberFormat.getNumberInstance(locale).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }.also { amountFormat.set(locale to it) }
     val number = format.format(BigDecimal(abs(cents)).movePointLeft(2))
     val sign = if (cents < 0) "-" else ""
     return if (currency.isEmpty()) "$sign$number" else "$sign$currency $number"

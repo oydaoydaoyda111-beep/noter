@@ -1,3 +1,4 @@
+import { icon } from '../ui/icons';
 import { el, button } from '../ui/dom';
 import { balances, type Finance } from './model';
 import { updateAccount, archiveAccount } from './accounts';
@@ -5,7 +6,7 @@ import { updateAccount, archiveAccount } from './accounts';
 export function manageAccounts(getFinance: () => Finance, commit: (next: Finance) => Promise<boolean>, format: (cents: number) => string, getDefault: () => string, setDefault: (name: string) => void) {
   const dialog = el('dialog', 'dialog finance-category-dialog finance-account-dialog'); dialog.setAttribute('aria-label', 'Manage accounts');
   const header = el('div', 'dialog-header');
-  const close = button('Close account manager'); close.textContent = '×'; close.onclick = () => dialog.close(); header.append(el('h2', '', 'Manage accounts'), close);
+  const close = button('Close account manager'); close.append(icon('close')); close.onclick = () => dialog.close(); header.append(el('h2', '', 'Manage accounts'), close);
   const search = el('input', 'field-input'); search.type = 'search'; search.placeholder = 'Find an account…'; search.setAttribute('aria-label', 'Find accounts');
   const status = el('p', 'finance-local'); status.setAttribute('role', 'status');
   const list = el('div', 'finance-account-list'); let saving = false;

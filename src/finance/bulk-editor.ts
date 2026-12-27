@@ -33,7 +33,7 @@ export function editTransactions(getFinance: () => Finance, ids: Set<string>, co
   const cancel = button('Cancel', 'button-secondary'); cancel.textContent = 'Cancel'; cancel.onclick = () => dialog.close();
   const submit = el('button', 'button-primary', 'Apply changes'); submit.type = 'submit';
   const actions = el('div', 'dialog-actions'); actions.append(cancel, submit);
-  form.append(el('h2', '', `Edit ${selected.size} selected entries`), el('p', 'dialog-description', 'Check only the fields you want to replace. Amounts and transaction IDs stay the same.'), grid);
+  form.append(el('h2', '', `Edit ${selected.size} selected ${selected.size === 1 ? 'entry' : 'entries'}`), el('p', 'dialog-description', 'Check only the fields you want to replace. Amounts and transaction IDs stay the same.'), grid);
   if (transfers) form.append(el('p', 'dialog-description', 'Both entries of linked transfers are included. For this selection, only date, payee and note can be changed; edit transfer accounts individually.'));
   form.append(error, actions);
   let saving = false;

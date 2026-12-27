@@ -1,5 +1,6 @@
 import { readDocument, writeDocument } from '../desktop/platform';
 import { el, button } from '../ui/dom';
+import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { balances, money, saveTransaction, removeTransaction, type Finance, type Transaction } from './model';
 import { importWorkbook, exportWorkbook } from './excel';
@@ -117,7 +118,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const dialog = el('dialog', 'dialog finance-dialog');
     const form = el('form');
     const title = el('h2', '', `${original && !duplicate ? 'Edit' : 'New'} ${kind}`); title.id = 'finance-dialog-title'; dialog.setAttribute('aria-labelledby', title.id);
-    const header = el('div', 'dialog-header'); header.append(title, action('Close', () => dialog.close())); form.append(header);
+    const header = el('div', 'dialog-header'); const close = button('Close'); close.append(icon('close')); close.onclick = () => dialog.close(); header.append(title, close); form.append(header);
     const grid = el('div', 'finance-form-grid'); form.append(grid);
     function field(name: string, labelText: string, input: HTMLInputElement | HTMLSelectElement, required = true) {
       const label = el('label', 'field-label', labelText); input.name = name; input.className = 'field-input'; input.required = required; label.append(input); grid.append(label); return input;
@@ -135,6 +136,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const preferredAccount = available.some(account => !account.archived && account.name === preferences.financeDefaultAccount) ? preferences.financeDefaultAccount : '';
     const account = select('account', kind === 'transfer' ? 'From account' : 'Account', available.map(account => account.name), original?.account ?? (preferredAccount || (preferences.financeRememberEntries ? source.defaults?.account : '') || ''));
     let to: HTMLSelectElement | undefined;
+    if (kind !== 'transfer') account.parentElement!.classList.add('is-wide');
     if (kind === 'transfer') to = select('destination', 'To account', available.map(account => account.name), destination || available.find(item => item.name !== account.value)?.name || '');
     function suggestions(input: HTMLInputElement, name: string, values: string[]) {
       const list = el('datalist'); list.id = `finance-${name}`; input.setAttribute('list', list.id);
@@ -264,7 +266,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     selectAll.onchange = () => { if (selectAll.checked) { for (const id of transactionSelection(finance!, new Set(rows.map(row => row.id)))) selected.add(id); } else selected.clear(); renderHistory(root); root.querySelector<HTMLInputElement>('[aria-label="Select all matching transactions"]')?.focus(); };
     selectLabel.append(selectAll, document.createTextNode('Select all matching'));
     selection.append(selectLabel);
-    const selectionCount = el('span', 'finance-local', selected.size ? `${selected.size} entries selected` : 'Selection includes all matching pages'); selectionCount.setAttribute('role', 'status'); selection.append(selectionCount);
+    const selectionCount = el('span', 'finance-local', selected.size ? `${selected.size} ${selected.size === 1 ? 'entry' : 'entries'} selected` : 'Selection includes all matching pages'); selectionCount.setAttribute('role', 'status'); selection.append(selectionCount);
     if (selected.size) {
       selection.append(action('Edit selected transactions', () => editTransactions(() => finance!, new Set(selected), commit, () => { selected.clear(); render(); })), action('Delete selected transactions', () => void bulkRemove(new Set(selected))), action('Clear selection', () => { selected.clear(); renderHistory(root); root.querySelector<HTMLInputElement>('[aria-label="Select all matching transactions"]')?.focus(); }));
       selection.children[2].textContent = 'Edit selected'; selection.children[3].textContent = 'Delete selected';
@@ -273,7 +275,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     if (!rows.length) { root.append(el('p', 'finance-no-results', 'No transactions match these filters.')); return; }
     const scroll = el('div', 'finance-table-scroll'), table = el('table', 'finance-table'), thead = el('thead'), tr = el('tr');
     const runningBalances = balancesAfterTransactions(finance.transactions);
-    for (const title of ['Select', 'Date', 'Description', 'Account', 'Category', 'Amount', 'Balance after', 'Actions']) { const th = el('th', '', title); th.scope = 'col'; if (title === 'Balance after') th.title = 'Account balance after this entry in date order. Same-day entries follow stored ledger order. Includes transactions outside these filters.'; tr.append(th); } thead.append(tr); table.append(thead);
+    for (const title of ['Select', 'Date', 'Description', 'Account', 'Category', 'Amount', 'Balance after', 'Actions']) { const th = el('th', title === 'Amount' || title === 'Balance after' ? 'finance-amount' : '', title); th.scope = 'col'; if (title === 'Balance after') th.title = 'Account balance after this entry in date order. Same-day entries follow stored ledger order. Includes transactions outside these filters.'; tr.append(th); } thead.append(tr); table.append(thead);
     const pageRows = rows.slice(page * pageSize, page * pageSize + pageSize), visible = new Set(pageRows.map(row => row.id));
     const groups = grouping ? groupTransactionsByDate(rows).filter(item => item.rows.some(row => visible.has(row.id))) : [{ date: '', rows: pageRows }];
     for (const group of groups) {
@@ -296,7 +298,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         checkbox.onchange = () => { for (const id of transactionSelection(finance!, new Set([row.id]))) { if (checkbox.checked) selected.add(id); else selected.delete(id); } renderHistory(root); root.querySelector<HTMLInputElement>(`input[data-transaction-id="${CSS.escape(row.id)}"]`)?.focus(); };
         selectionCell.append(checkbox); tr.append(selectionCell);
         const values = [formatFinanceDate(row.date, getSettings().financeDateFormat), row.payee || row.note || 'Transaction', row.account, [row.category, row.subcategory].filter(Boolean).join(' / '), format(row.cents)];
-        values.forEach((value, index) => { const td = el('td', index === 4 ? `finance-amount ${row.cents < 0 ? 'negative' : 'positive'}` : '', value); td.dataset.label = ['Date', 'Description', 'Account', 'Category', 'Amount'][index]; if (index === 1 && row.payee && row.note) td.append(el('small', 'finance-row-note', row.note)); if (index === 1 && row.transferId) td.append(el('small', 'finance-row-note', 'Linked transfer')); tr.append(td); });
+        values.forEach((value, index) => { const td = el('td', index === 4 ? `finance-amount ${row.cents < 0 ? 'negative' : 'positive'}` : index === 0 ? 'finance-date' : '', value); td.dataset.label = ['Date', 'Description', 'Account', 'Category', 'Amount'][index]; if (index === 1 && row.payee && row.note) td.append(el('small', 'finance-row-note', row.note)); if (index === 1 && row.transferId) td.append(el('small', 'finance-row-note', 'Linked transfer')); tr.append(td); });
         const remaining = runningBalances.get(row.id), balanceCell = el('td', `finance-amount finance-running-balance${remaining !== null && remaining !== undefined && remaining < 0 ? ' negative' : ''}`, remaining === null || remaining === undefined ? 'Out of range' : format(remaining)); balanceCell.dataset.label = 'Balance after'; tr.append(balanceCell);
         const actions = el('td', 'finance-row-actions');
         const kind = row.transferId ? 'transfer' : row.cents < 0 ? 'expense' : 'income';
@@ -313,7 +315,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
   async function bulkRemove(ids: Set<string>) {
     if (!finance || busy) return;
     const count = transactionSelection(finance, ids).size;
-    const confirmed = await askDialog({ title: `Delete ${count} selected entries?`, description: 'Linked transfers include both account entries, even when one is outside the filter. All selected entries will be deleted and balances recalculated.', submit: 'Delete selected', danger: true });
+    const confirmed = await askDialog({ title: `Delete ${count} selected ${count === 1 ? 'entry' : 'entries'}?`, description: 'Linked transfers include both account entries, even when one is outside the filter. All selected entries will be deleted and balances recalculated.', submit: 'Delete selected', danger: true });
     try { if (confirmed && finance && await commitRemoval(removeTransactions(finance, ids))) { selected.clear(); render(); } }
     catch (error) { message(error instanceof Error ? error.message : 'Could not delete selected transactions.', true); }
   }

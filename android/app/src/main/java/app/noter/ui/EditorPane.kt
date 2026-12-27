@@ -29,13 +29,17 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import app.noter.ui.editor.BlockCodeBackground
 import app.noter.ui.editor.BlockLayout
+import app.noter.ui.editor.codeBlocks
 import app.noter.ui.editor.ImagePreviewBlock
 import app.noter.ui.editor.PreviewBlock
 import app.noter.ui.editor.TablePreviewBlock
@@ -83,6 +87,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -107,7 +112,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import app.noter.ui.editor.imageAt
@@ -132,6 +139,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -172,6 +180,8 @@ private fun fontFamily(style: String): FontFamily = when (style) {
     "mono" -> FontFamily.Monospace
     else -> FontFamily.SansSerif
 }
+
+private val DRAW_STEP = 800.dp
 
 /** Editor text with undo/redo; typing is grouped into steps separated by short pauses. */
 internal class EditorState(initial: TextFieldValue) {
@@ -259,6 +269,7 @@ fun EditorPane(
     val density = LocalDensity.current
     val images = remember(note.id, loadGeneration) { mutableStateMapOf<String, ImageBitmap?>() }
     val blocks = remember(state.value.text, editing) { previewBlocks(state.value.text, editing) }
+    val codeBlocks = remember(state.value.text) { codeBlocks(state.value.text) }
     val fieldWidth = textLayout?.size?.width ?: 0
     val imageHeights = blocks.filterIsInstance<ImagePreviewBlock>().associate { block ->
         val pixels = when {
@@ -276,7 +287,7 @@ fun EditorPane(
         buildMap {
             for (block in blocks.filterIsInstance<TablePreviewBlock>()) {
                 val columns = block.rows.first().second.size
-                val width = maxOf(fieldWidth, with(density) { (columns * 160).dp.roundToPx() })
+                val width = maxOf(fieldWidth, with(density) { (columns * 120).dp.roundToPx() })
                 val padding = with(density) { 8.dp.roundToPx() * 2 }
                 val cellWidth = (width / columns - padding).coerceAtLeast(1)
                 block.rows.forEachIndexed { index, (lineStart, cells) ->
@@ -299,6 +310,7 @@ fun EditorPane(
     val compact = settings.density == "compact"
     val imeVisible = WindowInsets.isImeVisible
     val scrollState = remember(note.id, loadGeneration) { ScrollState(0) }
+    val drawStep by remember(scrollState, density) { derivedStateOf { (scrollState.value / with(density) { DRAW_STEP.toPx() }).toInt() } }
 
     fun apply(next: TextFieldValue, step: Boolean = true) {
         val editor = latestEditor
@@ -403,6 +415,7 @@ fun EditorPane(
                             Text(
                                 note.name,
                                 style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(top = if (compact) 20.dp else 32.dp, bottom = 20.dp),
                             )
@@ -482,6 +495,8 @@ fun EditorPane(
                                     color = NoterColors.editorText,
                                     fontSize = settings.fontSize.toFloat().sp,
                                     lineHeight = if (compact) 1.45.em else 1.65.em,
+                                    // Long notes are laid out in several paragraphs; trimming would make the gaps between them smaller.
+                                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None),
                                     fontFamily = fontFamily(settings.fontStyle),
                                 ),
                                 cursorBrush = SolidColor(NoterColors.caret),
@@ -494,7 +509,20 @@ fun EditorPane(
                                                 Text("Type / for headings, lists, and more", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
-                                        innerTextField()
+                                        // The full width is known, so the text need not be measured a second time to find it.
+                                        Box(Modifier.fillMaxWidth().drawWithContent {
+                                            textLayout?.takeIf { it.layoutInput.text.length == state.value.text.length }?.let { shown ->
+                                                val side = 12.dp.toPx()
+                                                for (code in codeBlocks) {
+                                                    val top = shown.getLineTop(shown.getLineForOffset(code.first))
+                                                    val bottom = shown.getLineBottom(shown.getLineForOffset(code.last))
+                                                    drawRoundRect(BlockCodeBackground, Offset(-side, top), Size(size.width + side * 2, bottom - top), CornerRadius(8.dp.toPx()))
+                                                }
+                                            }
+                                            // Only the text near the screen is drawn; a long note would otherwise draw every line with each letter.
+                                            val step = DRAW_STEP.toPx()
+                                            clipRect(top = (drawStep - 2) * step, bottom = (drawStep + 2) * step) { this@drawWithContent.drawContent() }
+                                        }, propagateMinConstraints = true) { innerTextField() }
                                         val layout = textLayout
                                         if (layout != null && layout.layoutInput.text.length == state.value.text.length) {
                                             for (block in drawnBlocks) {
@@ -654,7 +682,7 @@ private fun BlockOverlay(block: PreviewBlock, images: Map<String, ImageBitmap?>,
             is TablePreviewBlock -> {
                 val columns = block.rows.first().second.size
                 Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).clickable(onClick = onOpen)) {
-                    Box(Modifier.width(maxOf(width, (columns * 160).dp)).fillMaxHeight()) {
+                    Box(Modifier.width(maxOf(width, (columns * 120).dp)).fillMaxHeight()) {
                         block.rows.forEachIndexed { index, (lineStart, cells) ->
                             val line = layout.getLineForOffset(lineStart)
                             val rowTop = layout.getLineTop(line) - top
@@ -812,7 +840,7 @@ private fun FormatToolbar(
 ) {
     var headings by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {

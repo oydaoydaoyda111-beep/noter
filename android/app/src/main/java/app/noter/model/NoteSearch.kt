@@ -10,6 +10,8 @@ enum class SearchScope(val label: String) {
 data class NoteSearchResult(val note: Note, val path: String, val preview: String, val nameMatch: Boolean)
 
 private val searchWhitespace = Regex("\\s+")
+private val searchLinks = Regex("\\[\\[(?:[^\\]|\\n]*\\|)?([^\\]\\n]+)\\]\\]|\\[([^\\]\\n]+)\\]\\([^)\\n]+\\)")
+private val searchMarks = Regex("^\\s*[-+*]\\s+(?:\\[[ xX]\\]\\s+)?|[`*_#>]", RegexOption.MULTILINE)
 
 /** Searches the current in-memory notes, including unsaved edits; never writes an index to the vault. [listAll] returns every note for an empty query. */
 suspend fun searchNotes(nodes: Map<String, Node>, query: String, scope: SearchScope = SearchScope.All, listAll: Boolean = false): List<NoteSearchResult> {
@@ -36,10 +38,13 @@ suspend fun searchNotes(nodes: Map<String, Node>, query: String, scope: SearchSc
             SearchScope.Folders -> path.contains(needle, ignoreCase = true)
         }
         if (!matches) continue
-        val start = (contentIndex - 40).coerceAtLeast(0)
+        // Start at a whole word, unless a long word has no space before the match.
+        val start = (contentIndex - 40).coerceAtLeast(0).let { from ->
+            if (from == 0) 0 else (from until contentIndex).firstOrNull { note.markdown[it].isWhitespace() }?.plus(1) ?: from
+        }
         val end = (start + 160).coerceAtMost(note.markdown.length)
         val preview = (if (start > 0) "…" else "") +
-            note.markdown.substring(start, end).replace(searchWhitespace, " ").trim() +
+            note.markdown.substring(start, end).replace(searchLinks, "$1$2").replace(searchMarks, "").replace(searchWhitespace, " ").trim() +
             (if (end < note.markdown.length) "…" else "")
         results += NoteSearchResult(note, path, preview, nameMatch)
     }

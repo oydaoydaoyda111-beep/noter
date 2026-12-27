@@ -17,7 +17,7 @@
 .editor li p { margin-bottom: 6px; }
 .editor li > ul, .editor li > ol { margin: 8px 0 10px; }
 .editor ul > li.task { position: relative; list-style: none; }
-.editor ul > li.task::before { content: ''; position: absolute; left: -20px; top: .3em; width: 15px; height: 15px; box-sizing: border-box; border: 1.5px solid #7f9bad; border-radius: 4px; cursor: pointer; font-size: 11px; line-height: 12px; text-align: center; color: var(--background, #0f1418); }
+.editor ul > li.task::before { content: ''; position: absolute; left: -20px; top: calc((1.75 * var(--editor-font-size) - 15px) / 2); width: 15px; height: 15px; box-sizing: border-box; border: 1.5px solid #7f9bad; border-radius: 4px; cursor: pointer; font-size: 11px; line-height: 12px; text-align: center; color: var(--background, #0f1418); }
 .editor ul > li.task[data-checked="true"]::before { content: '✓'; background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .editor ul > li.task[data-checked="true"] { color: var(--text-muted); text-decoration: line-through; text-decoration-color: #7f9bad88; }
 .editor blockquote { margin: 25px 0 29px; border-left: 2px solid #8dadc06b; padding: 8px 21px; color: #9caebd; background: linear-gradient(90deg, #a5c5d506, transparent); border-radius: 0 4px 4px 0; }

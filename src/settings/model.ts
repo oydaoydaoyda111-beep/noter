@@ -24,8 +24,12 @@ export function normalizeSettings(input: unknown): Settings {
   if (typeof value.financeDefaultAccount === 'string' && value.financeDefaultAccount.length <= 120) result.financeDefaultAccount = value.financeDefaultAccount;
   return result;
 }
+// Creating a formatter is slow, and searching formats every transaction.
+const amountFormats = new Map<string, Intl.NumberFormat>();
 export function formatFinanceAmount(cents: number, currency: Settings['financeCurrency']): string {
-  return (cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2, ...(currency ? { style: 'currency', currency, currencyDisplay: 'code' } : {}) });
+  let format = amountFormats.get(currency);
+  if (!format) amountFormats.set(currency, format = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2, ...(currency ? { style: 'currency', currency, currencyDisplay: 'code' } : {}) }));
+  return format.format(cents / 100);
 }
 export function formatFinanceDate(iso: string, format: Settings['financeDateFormat']): string {
   const [year, month, day] = iso.split('-');

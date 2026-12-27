@@ -1,3 +1,4 @@
+import { icon } from '../ui/icons';
 import { el, button } from '../ui/dom';
 import { askDialog } from '../ui/dialog';
 import type { Finance } from './model';
@@ -7,7 +8,7 @@ export function manageCategories(getFinance: () => Finance, commit: (next: Finan
   const dialog = el('dialog', 'dialog finance-category-dialog');
   dialog.setAttribute('aria-labelledby', 'category-manager-title');
   const header = el('div', 'dialog-header'), title = el('h2', '', 'Manage categories'); title.id = 'category-manager-title';
-  const close = button('Close category manager'); close.textContent = '×'; close.onclick = () => dialog.close(); header.append(title, close);
+  const close = button('Close category manager'); close.append(icon('close')); close.onclick = () => dialog.close(); header.append(title, close);
   const search = el('input', 'field-input'); search.type = 'search'; search.placeholder = 'Find a category or subcategory…'; search.setAttribute('aria-label', 'Find categories');
   const error = el('p', 'finance-error'); error.setAttribute('role', 'alert');
   const list = el('div', 'finance-category-list');

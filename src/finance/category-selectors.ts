@@ -1,4 +1,5 @@
 import { el, button } from '../ui/dom';
+import { icon } from '../ui/icons';
 import type { FinanceCategory } from './categories';
 
 interface Selection { category: string; subcategory: string }
@@ -16,8 +17,8 @@ export function createCategorySelectors(initialCatalog: FinanceCategory[], initi
     control.setAttribute('aria-haspopup', 'dialog');
   }
   function render() {
-    categoryButton.replaceChildren(el('span', '', selection.category || 'Uncategorized'), el('span', 'finance-select-chevron', '⌄'));
-    subcategoryButton.replaceChildren(el('span', '', selection.subcategory || (selection.category ? 'Choose subcategory…' : 'Choose a category first')), el('span', 'finance-select-chevron', '⌄'));
+    categoryButton.replaceChildren(el('span', '', selection.category || 'Uncategorized'), icon('chevron'));
+    subcategoryButton.replaceChildren(el('span', '', selection.subcategory || (selection.category ? 'Choose subcategory…' : 'Choose a category first')), icon('chevron'));
     categoryButton.disabled = locked;
     subcategoryButton.disabled = locked || !selection.category;
     categoryButton.setAttribute('aria-label', `Choose category, ${selection.category || 'Uncategorized'}`);
@@ -29,7 +30,7 @@ export function createCategorySelectors(initialCatalog: FinanceCategory[], initi
     const dialog = el('dialog', 'dialog finance-picker-dialog');
     dialog.setAttribute('aria-label', mode === 'category' ? 'Choose category' : 'Choose subcategory');
     const header = el('div', 'dialog-header');
-    const close = button('Close selector'); close.textContent = '×'; close.onclick = () => dialog.close();
+    const close = button('Close selector'); close.append(icon('close')); close.onclick = () => dialog.close();
     header.append(el('h2', '', mode === 'category' ? 'Choose category' : 'Choose subcategory'), close);
     const search = el('input', 'field-input'); search.type = 'search'; search.maxLength = 120;
     search.placeholder = mode === 'category' ? 'Search categories or subcategories…' : 'Search subcategories…';

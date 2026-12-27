@@ -81,7 +81,7 @@ export function backlinks(nodes: Nodes, id: string): Backlink[] {
     if (note.id === id || !/\[\[|\]\(/.test(note.markdown)) continue;
     let found: string | undefined;
     rewriteLines(note.markdown, line => {
-      if (found === undefined && (Array.from(line.matchAll(WIKI_LINK)).some(match => match[2] && resolve(match[2])?.id === id)
+      if (found === undefined && (line.includes('[[') || line.includes('](')) && (Array.from(line.matchAll(WIKI_LINK)).some(match => match[2] && resolve(match[2])?.id === id)
         || Array.from(line.matchAll(FILE_LINK)).some(match => match[4] && !match[2] && resolveFile(note.id, match[4]) === id))) found = line;
       return line;
     });

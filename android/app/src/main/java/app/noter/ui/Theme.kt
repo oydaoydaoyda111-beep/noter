@@ -1,12 +1,16 @@
 package app.noter.ui
 
+import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,7 +90,7 @@ fun NoterTheme(accent: String, content: @Composable () -> Unit) {
         surfaceBright = NoterColors.surfaceRaised,
         surfaceContainerLowest = NoterColors.background,
         surfaceContainerLow = NoterColors.surface,
-        surfaceContainer = NoterColors.surface,
+        surfaceContainer = NoterColors.dialog,
         surfaceContainerHigh = NoterColors.dialog,
         surfaceContainerHighest = NoterColors.surfaceRaised,
         inverseSurface = NoterColors.textPrimary,
@@ -97,5 +101,12 @@ fun NoterTheme(accent: String, content: @Composable () -> Unit) {
         onError = NoterColors.onAccent,
         scrim = Color(0x99000000),
     )
-    MaterialTheme(colorScheme = colors, typography = NoterTypography, shapes = NoterShapes, content = content)
+    // Bottom sheets ask the system for its theme; without this a phone in light mode shows a white navigation bar under them.
+    val system = LocalConfiguration.current
+    val dark = remember(system) {
+        Configuration(system).apply { uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES }
+    }
+    CompositionLocalProvider(LocalConfiguration provides dark) {
+        MaterialTheme(colorScheme = colors, typography = NoterTypography, shapes = NoterShapes, content = content)
+    }
 }

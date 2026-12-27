@@ -51,16 +51,19 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.noter.model.Folder
-import app.noter.model.Node
 import app.noter.model.Workspace
 
-private fun visibleRows(workspace: Workspace): List<Pair<Node, Int>> {
-    val rows = ArrayList<Pair<Node, Int>>()
+private data class TreeRow(val id: String, val name: String, val folder: Boolean, val collapsed: Boolean, val depth: Int)
+
+private fun visibleRows(workspace: Workspace): List<TreeRow> {
+    val rows = ArrayList<TreeRow>()
+    val hidden = workspace.collapsedFolders.toHashSet()
     fun walk(ids: List<String>, depth: Int) {
         for (id in ids) {
             val node = workspace.nodes[id] ?: continue
-            rows += node to depth
-            if (node is Folder && node.id !in workspace.collapsedFolders) walk(node.children, depth + 1)
+            val collapsed = id in hidden
+            rows += TreeRow(id, node.name, node is Folder, collapsed, depth)
+            if (node is Folder && !collapsed) walk(node.children, depth + 1)
         }
     }
     walk(workspace.rootIds, 0)
@@ -79,6 +82,10 @@ fun TreePanel(
     onDelete: (String) -> Unit,
 ) {
     val noteCount = workspace.nodes.values.count { it !is Folder }
+    // Typing in a note changes the workspace with every letter; an equal list keeps the rows from being drawn again.
+    val current = visibleRows(workspace)
+    val rows = remember(current) { current }
+    val activeId = workspace.activeNoteId
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 16.dp),
@@ -106,7 +113,7 @@ fun TreePanel(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (workspace.rootIds.isEmpty()) {
+            if (rows.isEmpty()) {
                 item {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("A space for your notes", style = MaterialTheme.typography.titleMedium)
@@ -118,25 +125,25 @@ fun TreePanel(
                     }
                 }
             }
-            items(visibleRows(workspace), key = { it.first.id }) { (node, depth) ->
+            items(rows, key = { it.id }) { node ->
                 var menu by remember { mutableStateOf(false) }
-                val active = node.id == workspace.activeNoteId
-                val collapsed = node.id in workspace.collapsedFolders
+                val active = node.id == activeId
+                val collapsed = node.collapsed
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(MaterialTheme.shapes.small)
                         .background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .semantics {
                             selected = active
-                            if (node is Folder) stateDescription = if (collapsed) "Collapsed" else "Expanded"
+                            if (node.folder) stateDescription = if (collapsed) "Collapsed" else "Expanded"
                         }
-                        .clickable(role = Role.Button) { if (node is Folder) onToggleFolder(node.id) else onOpenNote(node.id) }
+                        .clickable(role = Role.Button) { if (node.folder) onToggleFolder(node.id) else onOpenNote(node.id) }
                         .heightIn(min = 52.dp)
-                        .padding(start = (8 + depth.coerceAtMost(6) * 16).dp),
+                        .padding(start = (8 + node.depth.coerceAtMost(6) * 16).dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (node is Folder) {
+                    if (node.folder) {
                         Icon(
                             if (collapsed) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
@@ -155,7 +162,7 @@ fun TreePanel(
                         modifier = Modifier.weight(1f).padding(vertical = 10.dp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        style = if (node is Folder) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                        style = if (node.folder) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
                         color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     )
                     Box {
@@ -168,7 +175,7 @@ fun TreePanel(
                             )
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (node is Folder) {
+                            if (node.folder) {
                                 DropdownMenuItem(text = { Text("New note here") }, leadingIcon = { Icon(Icons.Default.Add, null) }, onClick = { menu = false; onNewNote(node.id) })
                                 DropdownMenuItem(text = { Text("New folder here") }, leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) }, onClick = { menu = false; onNewFolder(node.id) })
                             }

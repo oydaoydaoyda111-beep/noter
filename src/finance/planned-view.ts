@@ -1,4 +1,5 @@
 import { el, button } from '../ui/dom';
+import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { money, type Finance } from './model';
 import { plannedTotals, type ExpensePlans, type PlannedExpense } from './planned';
@@ -6,7 +7,7 @@ import { loadExpensePlans, saveExpensePlans } from './planned-storage';
 
 export function showPlannedExpenses(getFinance: () => Finance, format: (cents: number) => string, restoreFocus: () => void) {
   const dialog = el('dialog', 'dialog finance-dialog finance-planned-dialog'); dialog.setAttribute('aria-label', 'Planned expenses');
-  const header = el('div', 'dialog-header'), close = button('Close planned expenses', 'button-secondary'); close.textContent = 'Close';
+  const header = el('div', 'dialog-header'), close = button('Close planned expenses'); close.append(icon('close'));
   header.append(el('h2', '', 'Planned expenses'), close);
   const content = el('fieldset', 'finance-planned-content'), status = el('p', 'finance-error'); status.setAttribute('role', 'alert');
   dialog.append(header, el('p', 'dialog-description', 'Plan one-time expenses against your total balance across active accounts. Delete a plan when you no longer need it.'), content, status);

@@ -53,7 +53,7 @@ export function createReportView(getFinance: () => Finance, format: (cents: numb
       const categories = current.categories.filter(item => item[breakdown] > 0).sort((a, b) => b[breakdown] - a[breakdown] || a.category.localeCompare(b.category));
       if (!categories.length) { root.append(el('p', 'finance-budget-empty', `No ${breakdown} for this month and account.`)); return; }
       const scroll = el('div', 'finance-table-scroll'), table = el('table', 'finance-table finance-report-table'), head = el('thead'), header = el('tr');
-      for (const title of ['Category', 'Amount', 'Share']) { const cell = el('th', '', title); cell.scope = 'col'; header.append(cell); } head.append(header); table.append(head);
+      for (const title of ['Category', 'Amount', 'Share']) { const cell = el('th', title === 'Amount' ? 'finance-amount' : '', title); cell.scope = 'col'; header.append(cell); } head.append(header); table.append(head);
       const body = el('tbody');
       for (const category of categories) {
         const row = el('tr'), title = el('td', '', category.category || 'Uncategorized'), amount = el('td', 'finance-amount', format(category[breakdown])), share = el('td', 'finance-report-share');

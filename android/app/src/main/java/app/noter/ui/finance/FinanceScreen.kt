@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,8 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -103,7 +103,10 @@ import app.noter.model.Settings
 import app.noter.state.FinanceViewModel
 import app.noter.ui.MessageDialog
 import app.noter.ui.NoterColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
@@ -294,18 +297,35 @@ private fun Overview(
         onSelect(if (row.id in selected) selected - entries else selected + entries)
     }
 
-    val totals = balances(finance)
+    val totals = remember(finance) { balances(finance) }
     val needle = query.trim().lowercase()
-    val rows = finance.transactions.filter { row ->
-        (accountFilter.isEmpty() || row.account == accountFilter) &&
-            (categoryFilter.isEmpty() || row.category == categoryFilter) &&
-            (from.isEmpty() || row.date >= from) && (until.isEmpty() || row.date <= until) &&
-            (needle.isEmpty() || listOf(row.date, formatDate(row.date, settings.financeDateFormat), row.account, row.category, row.subcategory, row.payee, row.note, format(row.cents))
-                .any { it.lowercase().contains(needle) })
-    }.sortedByDescending { it.date }
-    val visible = rows.take(shown)
-    val groups = visible.groupBy { it.date }
-    val dayTotals = rows.groupBy { it.date }.mapValues { (_, list) -> list.sumOf { it.cents } }
+    val searchTexts = remember(finance, settings.financeDateFormat, settings.financeCurrency) {
+        lazy {
+            finance.transactions.map { row ->
+                row.id to listOf(row.date, formatDate(row.date, settings.financeDateFormat), row.account, row.category, row.subcategory, row.payee, row.note, format(row.cents))
+                    .joinToString("\n").lowercase()
+            }
+        }
+    }
+    // Long histories are searched off the main thread; the previous matches stay until the new ones are ready.
+    var found by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(searchTexts, needle) {
+        found = if (needle.isEmpty()) null
+        else withContext(Dispatchers.Default) { searchTexts.value.mapNotNullTo(HashSet()) { (id, text) -> id.takeIf { needle in text } } }
+    }
+    val matching = found.takeIf { needle.isNotEmpty() }
+    val sorted = remember(finance) { finance.transactions.sortedByDescending { it.date } }
+    val rows = remember(sorted, accountFilter, categoryFilter, from, until, matching) {
+        sorted.filter { row ->
+            (accountFilter.isEmpty() || row.account == accountFilter) &&
+                (categoryFilter.isEmpty() || row.category == categoryFilter) &&
+                (from.isEmpty() || row.date >= from) && (until.isEmpty() || row.date <= until) &&
+                (matching == null || row.id in matching)
+        }
+    }
+    val visible = remember(rows, shown) { rows.take(shown) }
+    val groups = remember(visible) { visible.groupBy { it.date } }
+    val dayTotals = remember(rows) { rows.groupingBy { it.date }.fold(0L) { sum, row -> sum + row.cents } }
     val compact = settings.financeTableDensity == "compact"
     val activeFilters = listOf(accountFilter, categoryFilter, from, until).count { it.isNotEmpty() }
     val busy = vm.busy
@@ -327,8 +347,11 @@ private fun Overview(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
                 Text("Tap an account to filter its activity", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 16.dp)) {
-                    items(finance.accounts, key = { it.name }) { account ->
+                Row(
+                    Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    finance.accounts.forEach { account ->
                         val selected = accountFilter == account.name
                         val cents = totals[account.name] ?: 0
                         Surface(
@@ -336,7 +359,7 @@ private fun Overview(
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                             border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-                            modifier = Modifier.semantics { this.selected = selected },
+                            modifier = Modifier.fillMaxHeight().semantics { this.selected = selected },
                         ) {
                             Column(Modifier.widthIn(min = 112.dp, max = 190.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Text(
@@ -421,10 +444,10 @@ private fun Overview(
             Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Transactions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Net ${format(rows.sumOf { it.cents })}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Net ${format(dayTotals.values.sum())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                    Text("${rows.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    Text(NumberFormat.getIntegerInstance().format(rows.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
             if (rows.isEmpty()) {

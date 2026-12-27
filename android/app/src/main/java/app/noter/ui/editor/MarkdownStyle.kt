@@ -19,12 +19,13 @@ import androidx.compose.ui.unit.sp
 
 // Colors from the web editor (src/styles/editor.css).
 private val Marker = Color(0xFF55626D)
+private val DoneTask = Color(0xFF8493A0)
 private val Heading = Color(0xFFE0E7ED)
 private val Italic = Color(0xFFC6D1DA)
 private val InlineCode = Color(0xFFB6CCD9)
 private val InlineCodeBackground = Color(0x1AB4CBD7)
 private val BlockCode = Color(0xFFB4C8D6)
-private val BlockCodeBackground = Color(0xFF151B20)
+internal val BlockCodeBackground = Color(0xFF151B20)
 private val LinkColor = Color(0xFFB1CFDC)
 private val Quote = Color(0xFF9CAEBD)
 private val ListMarker = Color(0xFF7F9BAD)
@@ -53,6 +54,7 @@ private val markerStyle = SpanStyle(color = Marker)
 // Markers stay in the text so offsets map one to one; they are drawn transparent and almost zero width instead.
 private val hiddenStyle = SpanStyle(color = Color.Transparent, fontSize = 0.01.em, letterSpacing = 0.sp)
 private val checkboxSize = 1.15.em
+private const val PIECE_LENGTH = 1000
 private val headingSizes = listOf(1.45f, 1.25f, 1.1f)
 
 /** Collects styles and same-length character substitutions (bullets, quote bars, rules) for the displayed text. */
@@ -119,6 +121,28 @@ private fun tableEnd(text: String, start: Int): Int? {
     return last
 }
 
+/** Fenced code blocks, from the opening to the closing fence or the end of the note. */
+fun codeBlocks(text: String): List<IntRange> {
+    if ("```" !in text && "~~~" !in text) return emptyList()
+    val result = ArrayList<IntRange>()
+    var fence: String? = null
+    var first = 0
+    var start = 0
+    while (start <= text.length) {
+        val end = lineEndAt(text, start)
+        val match = FENCE.matchEntire(text.substring(start, end))
+        if (fence == null) {
+            if (match != null) { fence = match.groupValues[1]; first = start }
+        } else if (match != null && match.groupValues[1].startsWith(fence) && match.groupValues[2].isBlank()) {
+            result += first..end
+            fence = null
+        }
+        start = end + 1
+    }
+    if (fence != null) result += first..text.length
+    return result
+}
+
 private fun outside(start: Int, end: Int, active: IntRange?) = active == null || end < active.first || start > active.last
 
 /** Images and tables outside [active] that the editor renders over their hidden Markdown. */
@@ -172,9 +196,24 @@ fun previewBlocks(text: String, active: IntRange?): List<PreviewBlock> {
  */
 fun styleMarkdown(text: String, active: IntRange? = null, layout: BlockLayout? = null): AnnotatedString = Styler(text).apply {
     var fence: String? = null
+    // The editor draws a card behind code; elsewhere only the text has a background.
+    val codeBackground = if (layout == null) BlockCodeBackground else Color.Unspecified
+    fun fenceMarks(match: MatchResult, start: Int, end: Int, preview: Boolean) {
+        val marks = start + match.groups[1]!!.range.last + 1
+        add(SpanStyle(fontFamily = FontFamily.Monospace, color = Marker, background = codeBackground), marks, end)
+        add(if (preview) hiddenStyle else markerStyle, start, marks)
+    }
     var tableLast = -1
     var tableDelimiter = -1
     var tableDrawn = false
+    var pieceStart = 0
+    // Ends the paragraph at [to], just after a newline. The boundary already separates the lines, so a literal newline would add an empty one.
+    fun endPiece(to: Int) {
+        if (to <= pieceStart) return
+        chars[to - 1] = '\u200B'
+        paragraph(ParagraphStyle(), pieceStart, to)
+        pieceStart = to
+    }
     var start = 0
     while (start <= text.length) {
         val end = text.indexOf('\n', start).let { if (it < 0) text.length else it }
@@ -188,23 +227,24 @@ fun styleMarkdown(text: String, active: IntRange? = null, layout: BlockLayout? =
             tableDelimiter = end + 1
             tableDrawn = header && layout != null && outside(start, tableLast, active)
         }
+        val drawn = paragraphs.size
         val table = start <= tableLast
+        val picture = if (preview && layout != null) IMAGE.matchEntire(line)?.let { layout.imageHeights[it.groupValues[3]] } else null
         when {
             fence != null -> {
-                add(SpanStyle(fontFamily = FontFamily.Monospace, color = BlockCode, background = BlockCodeBackground), start, end)
                 if (fenceMatch != null && fenceMatch.groupValues[1].startsWith(fence) && fenceMatch.groupValues[2].isBlank()) {
-                    add(markerStyle, start, end)
+                    fenceMarks(fenceMatch, start, end, preview)
                     fence = null
-                }
+                } else add(SpanStyle(fontFamily = FontFamily.Monospace, color = BlockCode, background = codeBackground), start, end)
             }
             fenceMatch != null -> {
                 fence = fenceMatch.groupValues[1]
-                add(SpanStyle(fontFamily = FontFamily.Monospace, color = Marker, background = BlockCodeBackground), start, end)
+                fenceMarks(fenceMatch, start, end, preview)
             }
             // A drawn table keeps one line per row, sized to the grid row; the delimiter row collapses.
             table && tableDrawn -> {
+                if (header) endPiece(start)
                 val rowEnd = (end + 1).coerceAtMost(text.length)
-                // Paragraph boundaries already separate rows; a literal newline would add empty lines.
                 if (end < text.length) chars[end] = '\u200B'
                 add(hiddenStyle, start, rowEnd)
                 paragraph(ParagraphStyle(
@@ -214,8 +254,19 @@ fun styleMarkdown(text: String, active: IntRange? = null, layout: BlockLayout? =
                 ), start, rowEnd)
             }
             table -> styleTableRow(this, line, start, header, preview)
-            else -> styleLine(this, line, start, preview, layout)
+            picture != null -> {
+                // The picture is drawn over this line; its height is reserved here.
+                endPiece(start)
+                val lineEnd = (end + 1).coerceAtMost(text.length)
+                if (end < text.length) chars[end] = '\u200B'
+                add(hiddenStyle, start, lineEnd)
+                paragraph(ParagraphStyle(lineHeight = picture, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)), start, lineEnd)
+            }
+            else -> styleLine(this, line, start, preview)
         }
+        // Android looks up the styles of a paragraph for every drawn line, so one paragraph for a long note makes typing slow.
+        if (paragraphs.size > drawn) pieceStart = paragraphs.last().end
+        else if (layout != null && end + 1 - pieceStart >= PIECE_LENGTH && end + 1 < text.length) endPiece(end + 1)
         start = end + 1
     }
 }.build()
@@ -235,8 +286,7 @@ fun readableText(markdown: String): String {
     val hidden = BooleanArray(chars.size)
     for ((style, start, end) in styled.spanStyles) when {
         style == hiddenStyle -> hidden.fill(true, start, end)
-        // Completed tasks are struck through in the marker color but are still text.
-        (style.color == Marker && style.textDecoration == null) || style.color == ListMarker || style.fontSize == checkboxSize ||
+        style.color == Marker || style.color == ListMarker || style.fontSize == checkboxSize ||
             (style.color == LinkColor && style.background == InlineCodeBackground) -> chars.fill(' ', start, end)
     }
     return String(chars).filterIndexed { index, _ -> !hidden[index] }.replace(Regex("\\s+"), " ").trim()
@@ -257,15 +307,8 @@ private fun styleTableRow(styler: Styler, line: String, offset: Int, header: Boo
     for (index in line.indices) if (line[index] == '|' && line.getOrNull(index - 1) != '\\') styler.add(markerStyle, offset + index, offset + index + 1)
 }
 
-private fun styleLine(styler: Styler, line: String, offset: Int, preview: Boolean, layout: BlockLayout? = null) {
+private fun styleLine(styler: Styler, line: String, offset: Int, preview: Boolean) {
     IMAGE.matchEntire(line)?.let { match ->
-        val height = if (preview) layout?.imageHeights?.get(match.groupValues[3]) else null
-        if (height != null) {
-            // The picture is drawn over this line; its height is reserved here.
-            styler.add(hiddenStyle, offset, offset + line.length)
-            styler.paragraph(ParagraphStyle(lineHeight = height), offset, offset + line.length)
-            return
-        }
         val bang = match.groupValues[1].length
         val close = line.lastIndexOf(')')
         val path = match.groups[3]!!.range
@@ -329,7 +372,7 @@ private fun styleLine(styler: Styler, line: String, offset: Int, preview: Boolea
             styler.chars[offset + box] = if (checked) '☑' else '☐'
             styler.add(SpanStyle(color = if (checked) LinkColor else ListMarker, fontSize = checkboxSize), offset + box, offset + box + 1)
             styler.add(hiddenStyle, offset + box + 1, offset + box + 3)
-            if (checked) styler.add(SpanStyle(color = Marker, textDecoration = TextDecoration.LineThrough), offset + box + 3, offset + line.length)
+            if (checked) styler.add(SpanStyle(color = DoneTask, textDecoration = TextDecoration.LineThrough), offset + minOf(box + 4, line.length), offset + line.length)
             contentStart = box + 3
         } else {
             if (!marker[0].isDigit()) styler.chars[markerStart] = if (match.groupValues[1].length >= 2) '◦' else '•'
@@ -341,6 +384,8 @@ private fun styleLine(styler: Styler, line: String, offset: Int, preview: Boolea
 }
 
 private fun styleInline(styler: Styler, line: String, offset: Int, from: Int, preview: Boolean) {
+    // Every inline style needs one of these characters; most lines have none.
+    if (line.none { it in "\\`[*_:" }) return
     val marker = if (preview) hiddenStyle else markerStyle
     val protected = ArrayList<IntRange>()
     val links = ArrayList<IntRange>()

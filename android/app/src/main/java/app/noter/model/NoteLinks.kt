@@ -76,7 +76,7 @@ fun backlinks(nodes: Map<String, Node>, id: String): List<Backlink> {
     return nodes.values.filterIsInstance<Note>().filter { it.id != id && ("[[" in it.markdown || "](" in it.markdown) }.mapNotNull { note ->
         var found: String? = null
         rewriteLines(note.markdown) { line ->
-            if (found == null && (WIKI_LINK.findAll(line).any { it.groupValues[2].isNotEmpty() && resolver.find(it.groupValues[2])?.id == id } ||
+            if (found == null && ("[[" in line || "](" in line) && (WIKI_LINK.findAll(line).any { it.groupValues[2].isNotEmpty() && resolver.find(it.groupValues[2])?.id == id } ||
                     FILE_LINK.findAll(line).any { it.groupValues[2].isEmpty() && files.find(note.id, address(it)) == id })) found = line
             line
         }

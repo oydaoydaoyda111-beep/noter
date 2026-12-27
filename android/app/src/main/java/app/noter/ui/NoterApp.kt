@@ -368,9 +368,12 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                     }
                 } else {
                     var backlinks by remember(active.id) { mutableStateOf(emptyList<Backlink>()) }
+                    var linksLoaded by remember(active.id) { mutableStateOf(false) }
                     LaunchedEffect(active.id, workspace.nodes) {
-                        delay(300)
+                        // Typing changes the nodes with every letter; wait for a pause before searching all notes again.
+                        delay(if (linksLoaded) 800 else 200)
                         backlinks = withContext(Dispatchers.Default) { backlinks(workspace.nodes, active.id) }
+                        linksLoaded = true
                     }
                     EditorPane(
                         active, vm.loadGeneration, workspace.settings, onChange = { vm.edit(active.id, it) },

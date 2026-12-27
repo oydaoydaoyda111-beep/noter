@@ -18,7 +18,7 @@ function highlight(text: string, query: string): DocumentFragment {
 }
 
 function excerpt(note: Note, query: string): string {
-  const plain = note.markdown.replace(/[`*_#>]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
+  const plain = note.markdown.replace(/\[\[(?:[^\]|\n]*\|)?([^\]\n]+)\]\]/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^\s*[-+*]\s+(?:\[[ xX]\]\s+)?/gm, '').replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim();
   const match = plain.toLowerCase().indexOf(query.toLowerCase());
   const start = Math.max(0, match - 30);
   return (start > 0 ? '…' : '') + plain.slice(start, start + 110) + (plain.length > start + 110 ? '…' : '');
@@ -48,12 +48,15 @@ export function createSearch(input: HTMLInputElement, clear: HTMLButtonElement, 
   });
   filters.replaceChildren(...controls);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let shownQuery = '', limit = 100;
 
   function render() {
     const query = input.value.trim();
     results.hidden = !query; tree.hidden = !!query; clear.hidden = !input.value;
     results.replaceChildren();
     if (!query) { label.textContent = 'Workspace'; return; }
+    const key = `${scope.id} ${query}`;
+    if (key !== shownQuery) { shownQuery = key; limit = 100; }
     const lower = query.toLowerCase();
     const notes = Object.values(store.workspace.nodes).filter((node): node is Note => node.type === 'note')
       .filter(note => {
@@ -68,11 +71,11 @@ export function createSearch(input: HTMLInputElement, clear: HTMLButtonElement, 
       .sort((a, b) => Number(b.name.toLowerCase().includes(lower)) - Number(a.name.toLowerCase().includes(lower)) || a.name.localeCompare(b.name));
     label.textContent = `${notes.length} ${notes.length === 1 ? 'result' : 'results'}`;
     if (!notes.length) { results.append(emptyState('No matching notes', `Searching ${scope.hint}. Try another word or change the filter.`)); return; }
-    for (const note of notes) {
+    for (const note of notes.slice(0, limit)) {
       const control = button(`Open ${note.name}`, `search-result${store.workspace.activeNoteId === note.id ? ' is-active' : ''}`);
       const title = el('span', 'result-title');
       if (!nameEmoji(note.name)) title.append(icon('note'));
-      title.append(highlight(note.name, query));
+      const name = el('span'); name.append(highlight(note.name, query)); title.append(name);
       const preview = el('span', 'result-excerpt'); preview.append(highlight(excerpt(note, query), query));
       const path = store.path(note.id);
       control.append(title, preview);
@@ -82,6 +85,11 @@ export function createSearch(input: HTMLInputElement, clear: HTMLButtonElement, 
         control.append(location);
       }
       control.onclick = () => open(note.id); results.append(control);
+    }
+    if (notes.length > limit) {
+      const more = button(`Show all ${notes.length} results`, 'button-secondary search-more'); more.textContent = `Show all ${notes.length} results`;
+      more.onclick = () => { const next = limit; limit = Infinity; render(); results.querySelectorAll('button')[next]?.focus(); };
+      results.append(more);
     }
   }
 
