@@ -19,6 +19,7 @@ import app.noter.finance.Transaction
 import app.noter.finance.batchLine
 import app.noter.finance.compactLog
 import app.noter.finance.diffFinance
+import app.noter.finance.exportWorkbook
 import app.noter.finance.parseLegacyFinance
 import app.noter.finance.parseLogs
 import app.noter.finance.replayFinance
@@ -211,6 +212,37 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         val kept = next.transactions.mapTo(HashSet()) { it.id }
         val removed = finance?.transactions.orEmpty().filter { it.id !in kept }
         return commit(next).also { if (it) deleted = removed }
+    }
+
+    private var workbook: ByteArray? = null
+
+    /** Builds the Excel backup before its file is chosen, so a problem never leaves an empty file. Returns the problem, if any. */
+    suspend fun prepareExport(): String? {
+        val current = finance ?: return null
+        if (current.template.isEmpty()) return "Excel export fills in a workbook imported on the desktop. This Finance data was started without one; your entries are saved in the workspace folder."
+        return try {
+            workbook = withContext(Dispatchers.Default) { exportWorkbook(current) }
+            null
+        } catch (problem: CancellationException) {
+            throw problem
+        } catch (problem: Exception) {
+            problem.message ?: "Could not prepare the Excel backup."
+        }
+    }
+
+    /** Writes the prepared backup to the chosen file and returns the message to show. */
+    suspend fun saveExport(uri: Uri): String {
+        val bytes = workbook ?: return "The export was interrupted. Export the Excel backup again."
+        workbook = null
+        return try {
+            withContext(Dispatchers.IO + NonCancellable) {
+                val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("The file could not be opened.")
+                stream.use { it.write(bytes) }
+            }
+            "Excel backup exported."
+        } catch (problem: Exception) {
+            "Could not save the Excel backup. ${problem.message.orEmpty()}".trim()
+        }
     }
 
     suspend fun undoRemoval() {

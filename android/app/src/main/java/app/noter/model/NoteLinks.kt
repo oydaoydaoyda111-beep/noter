@@ -4,6 +4,7 @@ private val FENCE = Regex("^\\s*(?:>\\s*)*(`{3,}(?=[^`]*$)|~{3,})")
 private const val SKIPPED = "\\\\.|(`+)(?!`).*?(?<!`)\\1(?!`)"
 private val WIKI_LINK = Regex("$SKIPPED|\\[\\[([^\\[\\]\\n|#]+?)(#[^\\[\\]\\n|]*?)?(\\\\?\\|[^\\[\\]\\n]*)?\\]\\]")
 private val RELATIVE_LINK = Regex("$SKIPPED|(\\[[^\\]\\n]*\\]\\()(<[^>\\n]+>|[^\\s)]+)")
+private val FILE_LINK = Regex("$SKIPPED|(!?)\\[([^\\]\\n]+)\\]\\((<[^<>\\n]+>|(?:[^\\s()]|\\([^\\s()]*\\))+)(?:\\s+\"[^\"]*\")?\\)")
 private val FIXED_ADDRESS = Regex("^(?:[a-z][a-z\\d+.-]*:|[#/\\\\?])", RegexOption.IGNORE_CASE)
 private val NOTE_SUFFIX = Regex("\\.md$", RegexOption.IGNORE_CASE)
 
@@ -69,18 +70,22 @@ private val LINE_MARKER = Regex("^\\s*(?:[-*+>]|#{1,6}|\\d+\\.)\\s+(?:\\[[ xX]\\
 
 fun backlinks(nodes: Map<String, Node>, id: String): List<Backlink> {
     val resolver = NoteResolver(nodes)
+    val files = FileResolver(nodes)
+    fun address(match: MatchResult) = match.groupValues[4].removeSurrounding("<", ">")
     val order = java.text.Collator.getInstance()
-    return nodes.values.filterIsInstance<Note>().filter { it.id != id && "[[" in it.markdown }.mapNotNull { note ->
+    return nodes.values.filterIsInstance<Note>().filter { it.id != id && ("[[" in it.markdown || "](" in it.markdown) }.mapNotNull { note ->
         var found: String? = null
         rewriteLines(note.markdown) { line ->
-            if (found == null && WIKI_LINK.findAll(line).any { it.groupValues[2].isNotEmpty() && resolver.find(it.groupValues[2])?.id == id }) found = line
+            if (found == null && (WIKI_LINK.findAll(line).any { it.groupValues[2].isNotEmpty() && resolver.find(it.groupValues[2])?.id == id } ||
+                    FILE_LINK.findAll(line).any { it.groupValues[2].isEmpty() && files.find(note.id, address(it)) == id })) found = line
             line
         }
         found?.let { line ->
             val context = WIKI_LINK.replace(line) { match ->
                 val (_, target, _, label) = match.destructured
                 if (target.isEmpty()) match.value else label.trimStart('\\', '|').ifEmpty { target }
-            }.replace(LINE_MARKER, "").trim()
+            }.let { FILE_LINK.replace(it) { match -> if (match.groupValues[2].isEmpty() && noteFile(address(match)) != null) match.groupValues[3] else match.value } }
+                .replace(LINE_MARKER, "").trim()
             Backlink(note.id, note.name, context)
         }
     }.sortedWith { a, b -> order.compare(a.name, b.name) }
@@ -107,15 +112,22 @@ private fun rewriteLines(markdown: String, replace: (String) -> String): String 
 fun noteFile(address: String): String? =
     address.takeWhile { it != '?' && it != '#' }.takeIf { !FIXED_ADDRESS.containsMatchIn(address) && NOTE_SUFFIX.containsMatchIn(it) }
 
-/** The note a relative link such as `../Work/Plan.md` in note [from] points to. */
-fun findFile(nodes: Map<String, Node>, from: String, address: String): String? {
-    val path = noteFile(address) ?: return null
-    val target = filePath(nodes, from).dropLast(1).toMutableList()
-    for (segment in path.split('/')) {
-        if (segment == "..") { if (target.isEmpty()) return null; target.removeAt(target.lastIndex) } else if (segment != ".") target += decodeSegment(segment)
+/** Finds the note a relative link such as `../Work/Plan.md` in a note points to. Same rules as desktop. */
+class FileResolver(private val nodes: Map<String, Node>) {
+    private val files = HashMap<String, String>()
+
+    init {
+        for (note in nodes.values) if (note is Note) files[filePath(nodes, note.id).joinToString("/").lowercase()] = note.id
     }
-    val wanted = target.joinToString("/").dropLast(3)
-    return nodes.values.firstOrNull { it is Note && filePath(nodes, it.id).joinToString("/").equals(wanted, ignoreCase = true) }?.id
+
+    fun find(from: String, address: String): String? {
+        val path = noteFile(address) ?: return null
+        val target = filePath(nodes, from).dropLast(1).toMutableList()
+        for (segment in path.split('/')) {
+            if (segment == "..") { if (target.isEmpty()) return null; target.removeAt(target.lastIndex) } else if (segment != ".") target += decodeSegment(segment)
+        }
+        return files[target.joinToString("/").dropLast(3).lowercase()]
+    }
 }
 
 /** A note's folders and name as they are on disk. shortcut: ignores the "(2)" added when two names give the same file; use the manifest paths if that matters. */

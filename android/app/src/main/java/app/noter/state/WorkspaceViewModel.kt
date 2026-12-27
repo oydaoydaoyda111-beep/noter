@@ -16,7 +16,7 @@ import app.noter.model.WorkspaceOps
 import app.noter.model.NoteDatabase
 import app.noter.model.NoteResolver
 import app.noter.model.databaseMarkdown
-import app.noter.model.findFile
+import app.noter.model.FileResolver
 import app.noter.storage.MissingFilesException
 import app.noter.storage.Saf
 import app.noter.storage.SyncConflictException
@@ -323,7 +323,7 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
     }
     /** Opens the note file a relative Markdown link in note [from] points to. */
     fun openFile(from: String, address: String) {
-        val id = findFile(workspace.nodes, from, address)
+        val id = FileResolver(workspace.nodes).find(from, address)
         if (id != null) openNote(id) else failure = "This note is not in the workspace."
     }
     fun delete(id: String) = change { WorkspaceOps.delete(it, id) }

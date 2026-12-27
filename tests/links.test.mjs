@@ -79,5 +79,8 @@ test('Backlinks list the notes whose links open the note, not links in code', ()
   nodes.plan.markdown = '| a | [[Deep\\|cell]] |'; nodes.plan2.markdown = '`[[Deep]]`\n```\n[[Deep]]\n```'; nodes.index.markdown = 'x\n- [ ] see [[Work/Sub/Deep#Part|that]] now';
   assert.deepEqual(backlinks(nodes, 'deep'), [{ id: 'index', name: 'Index', context: 'see that now' }, { id: 'plan', name: 'Plan', context: '| a | cell |' }]);
   nodes.index.markdown = '[[Home/Plan]]';
-  assert.deepEqual(backlinks(nodes, 'plan'), []); assert.equal(backlinks(nodes, 'plan2').length, 1);
+  assert.equal(backlinks(nodes, 'plan2').length, 1);
+  nodes.home.name = 'My home'; nodes.plan2.markdown = '`[a](../Work/Plan.md)` ![b](../Work/Plan.md)'; nodes.index.markdown = '1. Go [**up**](<Work/plan.md#Part> "t") and [x](https://y.z/Plan.md)';
+  assert.deepEqual(backlinks(nodes, 'plan'), [{ id: 'deep', name: 'Deep', context: '![x](../../attachments/b.png) up' }, { id: 'index', name: 'Index', context: 'Go **up** and [x](https://y.z/Plan.md)' }]);
+  nodes.index.markdown = '[h](My%20home/Plan.md)'; assert.equal(backlinks(nodes, 'plan2').length, 1);
 });

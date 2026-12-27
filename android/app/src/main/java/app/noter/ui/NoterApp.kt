@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.noter.finance.today
 import app.noter.model.Backlink
 import app.noter.model.Folder
 import app.noter.model.Note
@@ -195,6 +196,11 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
     var conflictDismissed by remember { mutableStateOf(false) }
     LaunchedEffect(vm.conflict) { if (vm.conflict == null) conflictDismissed = false }
     LaunchedEffect(vm.treeUri) { vm.treeUri?.let(financeVm::bind) }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+        if (uri != null) scope.launch { exportMessage = financeVm.saveExport(uri) }
+    }
+    exportMessage?.let { MessageDialog("Excel backup", it, "OK", null, onConfirm = { exportMessage = null }, onDismiss = { exportMessage = null }) }
     val showingFinance = vm.section == "finance"
     var financeManager by remember { mutableStateOf<FinanceManager?>(null) }
     var financeMenu by remember { mutableStateOf(false) }
@@ -258,6 +264,13 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                                     DropdownMenuItem(text = { Text("Budgets") }, onClick = { financeMenu = false; financeManager = FinanceManager.Budgets })
                                     DropdownMenuItem(text = { Text("Monthly reports") }, onClick = { financeMenu = false; financeManager = FinanceManager.Reports })
                                     DropdownMenuItem(text = { Text("Planned expenses") }, onClick = { financeMenu = false; financeManager = FinanceManager.Planned })
+                                    DropdownMenuItem(text = { Text("Export Excel backup") }, enabled = financeVm.finance != null && !financeVm.loadError, onClick = {
+                                        financeMenu = false
+                                        scope.launch {
+                                            exportMessage = financeVm.prepareExport()
+                                            if (exportMessage == null) exporter.launch("bank-backup-${today()}.xlsx")
+                                        }
+                                    })
                                     DropdownMenuItem(text = { Text("Reload synced files") }, onClick = { financeMenu = false; financeVm.reload() })
                                 }
                             }

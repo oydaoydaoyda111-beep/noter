@@ -5,6 +5,7 @@ type Nodes = Record<string, WorkspaceNode>;
 const FENCE = /^\s*(?:>\s*)*(`{3,}(?=[^`]*$)|~{3,})/;
 const WIKI_LINK = /\\.|(`+)(?!`).*?(?<!`)\1(?!`)|\[\[([^[\]\n|#]+?)(#[^[\]\n|]*?)?(\\?\|[^[\]\n]*)?\]\]/g;
 const RELATIVE_LINK = /\\.|(`+)(?!`).*?(?<!`)\1(?!`)|(\[[^\]\n]*\]\()(<[^>\n]+>|[^\s)]+)/g;
+const FILE_LINK = /\\.|(`+)(?!`).*?(?<!`)\1(?!`)|(!?)\[([^\]\n]+)\]\((<[^<>\n]+>|(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\)/g;
 
 export function notePath(nodes: Nodes, id: string): string {
   const names: string[] = [];
@@ -75,16 +76,18 @@ export interface Backlink { id: string; name: string; context: string }
 
 /** Notes with a link that opens note [id], each with the first line containing one. */
 export function backlinks(nodes: Nodes, id: string): Backlink[] {
-  const resolve = noteResolver(nodes), result: Backlink[] = [];
+  const resolve = noteResolver(nodes), resolveFile = fileResolver(nodes), result: Backlink[] = [];
   for (const note of notesIn(nodes)) {
-    if (note.id === id || !note.markdown.includes('[[')) continue;
+    if (note.id === id || !/\[\[|\]\(/.test(note.markdown)) continue;
     let found: string | undefined;
     rewriteLines(note.markdown, line => {
-      if (found === undefined && Array.from(line.matchAll(WIKI_LINK)).some(match => match[2] && resolve(match[2])?.id === id)) found = line;
+      if (found === undefined && (Array.from(line.matchAll(WIKI_LINK)).some(match => match[2] && resolve(match[2])?.id === id)
+        || Array.from(line.matchAll(FILE_LINK)).some(match => match[4] && !match[2] && resolveFile(note.id, match[4]) === id))) found = line;
       return line;
     });
     if (found === undefined) continue;
     const context = found.replace(WIKI_LINK, (match, _ticks, target?: string, _heading?: string, label = '') => target ? label.replace(/^\\?\|/, '') || target : match)
+      .replace(FILE_LINK, (match, _ticks, image?: string, label?: string, address?: string) => label && address && !image && noteFile(address) ? label : match)
       .replace(/^\s*(?:[-*+>]|#{1,6}|\d+\.)\s+(?:\[[ xX]\]\s+)?/, '').trim();
     result.push({ id: note.id, name: note.name, context });
   }
