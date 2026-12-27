@@ -8,6 +8,8 @@ import { categoryCatalog } from './categories.ts';
 const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const headers = ['Date', 'Amount', 'Account', 'Category', 'Subcategory', 'Payee/Payer', 'Note'];
 const children = (node: Document | Element, tag: string): Element[] => Array.from(node.getElementsByTagName(tag));
+/** Excel requires column AA after Z. */
+const byColumn = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 function parse(bytes: Uint8Array | undefined): Document {
   if (!bytes) throw new Error('Workbook is missing a required part.');
   const doc = new DOMParser().parseFromString(strFromU8(bytes), 'application/xml');
@@ -118,13 +120,14 @@ export async function exportWorkbook(finance: Finance): Promise<Uint8Array> {
     const oldEnd = Number(table.documentElement.getAttribute('ref')!.split(':')[1].replace(/\D/g, ''));
     const width = data[0]?.length ?? (sheetPath === path.actions ? 7 : 3);
     const oldRows = children(sheetData, 'row');
+    const inTable = (column: string) => column.length === 1 && column >= 'B' && column <= String.fromCharCode(65 + width);
     const templateRow = oldRows.find(row => row.getAttribute('r') === '3');
     const styles = new Map(children(templateRow ?? sheetData, 'c').map(cell => [cell.getAttribute('r')?.replace(/\d/g, ''), cell.getAttribute('s')]));
     const oldTotal = oldRows.find(row => Number(row.getAttribute('r')) === oldEnd)?.cloneNode(true) as Element | undefined;
     for (const row of oldRows) if (Number(row.getAttribute('r')) > 2 && Number(row.getAttribute('r')) <= oldEnd) {
       for (const c of children(row, 'c')) {
         const column = c.getAttribute('r')!.replace(/\d/g, '');
-        if (column.length === 1 && column >= 'B' && column <= String.fromCharCode(65 + width)) row.removeChild(c);
+        if (inTable(column)) row.removeChild(c);
       }
       if (!children(row, 'c').length) sheetData.removeChild(row);
     }
@@ -144,13 +147,16 @@ export async function exportWorkbook(finance: Finance): Promise<Uint8Array> {
     });
     const end = data.length + 3;
     const row = oldTotal ?? doc.createElementNS(ns, 'row'); row.setAttribute('r', String(end));
-    for (const c of children(row, 'c')) c.setAttribute('r', `${c.getAttribute('r')!.replace(/\d/g, '')}${end}`);
+    for (const c of children(row, 'c')) {
+      const column = c.getAttribute('r')!.replace(/\d/g, '');
+      // Cells beside the table stay in their own row.
+      if (inTable(column)) c.setAttribute('r', `${column}${end}`); else row.removeChild(c);
+    }
     for (const [column, total] of Object.entries(totals)) {
       const existing = children(row, 'c').find(c => c.getAttribute('r') === `${column}${end}`); const style = existing?.getAttribute('s'); if (existing) row.removeChild(existing);
       cell(row, `${column}${end}`, total.value, total.formula);
       if (style) (row.lastChild as Element).setAttribute('s', style);
     }
-    for (const c of children(row, 'c').sort((a, b) => a.getAttribute('r')!.localeCompare(b.getAttribute('r')!))) row.appendChild(c);
     sheetData.appendChild(row);
     const sorted = children(sheetData, 'row').sort((a, b) => Number(a.getAttribute('r')) - Number(b.getAttribute('r')));
     const merged = new Map<string, Element>();
@@ -159,7 +165,7 @@ export async function exportWorkbook(finance: Finance): Promise<Uint8Array> {
       if (existing) { for (const c of children(row, 'c')) existing.appendChild(c); sheetData.removeChild(row); }
       else { merged.set(index, row); sheetData.appendChild(row); }
     }
-    for (const row of merged.values()) for (const c of children(row, 'c').sort((a, b) => a.getAttribute('r')!.replace(/\d/g, '').localeCompare(b.getAttribute('r')!.replace(/\d/g, '')))) row.appendChild(c);
+    for (const row of merged.values()) for (const c of children(row, 'c').sort((a, b) => byColumn(a.getAttribute('r')!.replace(/\d/g, ''), b.getAttribute('r')!.replace(/\d/g, '')))) row.appendChild(c);
     table.documentElement.setAttribute('ref', `B2:${String.fromCharCode(65 + width)}${end}`);
     children(table, 'autoFilter')[0]?.setAttribute('ref', `B2:${String.fromCharCode(65 + width)}${end - 1}`);
     const dimension = children(doc, 'dimension')[0];

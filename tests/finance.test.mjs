@@ -200,6 +200,18 @@ test('Excel backup preserves untouched parts, formulas, dates, IDs, and transfer
   const exportedAgain = await importWorkbook(await exportWorkbook(restored),'again.xlsx');
   assert.deepEqual(exportedAgain.transactions,source.transactions);
 });
+test('Excel backup keeps cells beside the total row once, in place and in column order', async () => {
+  const parts = unzipSync(fixture()), sheet = 'xl/worksheets/sheet1.xml';
+  parts[sheet] = strToU8(strFromU8(parts[sheet]).replace('<v>99.9</v></c></row>', '<v>99.9</v></c><c r="J5"><v>7</v></c><c r="AA5"><v>8</v></c></row>'));
+  for (const added of [0, 1]) {
+    const source = await importWorkbook(zipSync(parts), 'test.xlsx');
+    if (added) source.transactions.push(transaction());
+    const output = strFromU8(unzipSync(await exportWorkbook(source))[sheet]);
+    const cells = row => Array.from(output.match(new RegExp(`<row r="${row}".*?</row>`))?.[0].matchAll(/<c r="([A-Z]+)/g) ?? [], match => match[1]);
+    assert.deepEqual(cells(5), added ? ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'AA'] : ['C', 'H', 'J', 'AA']);
+    assert.deepEqual(cells(6), added ? ['C', 'H'] : []);
+  }
+});
 test('import refuses malformed ledgers without silently dropping entries', async () => {
   const parts = unzipSync(fixture());
   parts['xl/worksheets/sheet1.xml'] = strToU8(strFromU8(parts['xl/worksheets/sheet1.xml']).replace('<v>-0.2</v>','<v>invalid</v>'));
