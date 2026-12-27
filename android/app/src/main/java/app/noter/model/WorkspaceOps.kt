@@ -39,11 +39,11 @@ object WorkspaceOps {
         )
     }
 
-    fun addNote(workspace: Workspace, name: String, parentId: String?): Pair<Workspace, String> {
+    fun addNote(workspace: Workspace, name: String, parentId: String?, markdown: String = ""): Pair<Workspace, String> {
         val now = System.currentTimeMillis()
         val id = newId()
         val parent = parentId?.takeIf { workspace.nodes[it] is Folder }
-        val updated = attach(workspace, Note(id, nameFor(workspace, name, note = true, parent), parent, now, now, ""), parent)
+        val updated = attach(workspace, Note(id, nameFor(workspace, name, note = true, parent), parent, now, now, markdown), parent)
         return open(updated, id) to id
     }
 

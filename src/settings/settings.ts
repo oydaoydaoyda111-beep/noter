@@ -21,7 +21,7 @@ export function applySettings(settings: Settings) {
   const editor = document.querySelector<HTMLElement>('#editor'); if (editor) editor.spellcheck = settings.spellcheck;
 }
 
-export function openSettings(store: Store, accounts: string[] = [], dataActions?: { reload: () => Promise<void>; chooseFolder: () => Promise<void>; exportNotes: () => Promise<void>; importNotes: () => Promise<void> }) {
+export function openSettings(store: Store, accounts: string[] = [], dataActions?: { reload: () => Promise<void>; chooseFolder: () => Promise<void>; showDeleted: () => Promise<void>; exportNotes: () => Promise<void>; importNotes: () => Promise<void> }) {
   if (document.querySelector('.settings-dialog')) return;
   const dialog = el('dialog', 'dialog settings-dialog');
   dialog.setAttribute('aria-labelledby', 'settings-title');
@@ -114,7 +114,7 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   };
   const erase = button('Erase notes', 'text-button danger'); erase.textContent = 'Erase notes';
   erase.onclick = async () => {
-    const confirmed = await askDialog({ title: 'Erase notes and reset settings?', description: 'This permanently removes notes, folders, and open tabs, and resets preferences. Your Finance transactions and accounts are kept.', submit: 'Erase notes', danger: true });
+    const confirmed = await askDialog({ title: 'Erase notes and reset settings?', description: 'This removes notes, folders, and open tabs, and resets preferences. Deleted notes stay in Recently deleted for 30 days. Your Finance transactions and accounts are kept.', submit: 'Erase notes', danger: true });
     if (confirmed) { store.replace(emptyWorkspace()); void finish(); }
   };
   const actions = el('div', 'settings-data-actions');
@@ -127,6 +127,7 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     }
     dataButton('Change workspace folder', dataActions.chooseFolder);
     dataButton('Reload synced files', async () => { dialog.close(); await dataActions.reload(); });
+    dataButton('Recently deleted', async () => { await dataActions.showDeleted(); dialog.close(); });
     dataButton('Export notes backup', dataActions.exportNotes);
     dataButton('Restore notes backup', dataActions.importNotes);
     data.append(result);

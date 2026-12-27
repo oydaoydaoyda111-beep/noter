@@ -1,8 +1,12 @@
 package app.noter.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,13 +24,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import app.noter.storage.DeletedNote
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun NameDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit, error: String? = null) {
@@ -80,6 +92,46 @@ fun MoveDialog(name: String, targets: List<Pair<String?, String>>, onMove: (Stri
             }
         },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
+    )
+}
+
+/** Lists deleted notes. [notes] is null while they load. */
+@Composable
+fun DeletedNotesDialog(notes: List<DeletedNote>?, error: String?, onRestore: (DeletedNote) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text("Recently deleted", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    error ?: when {
+                        notes == null -> "Looking for deleted notes\u2026"
+                        notes.isEmpty() -> "No deleted notes to restore."
+                        else -> "Notes are kept for 30 days after you delete them. Restoring never replaces an existing note."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(notes.orEmpty()) { note ->
+                        val folder = note.path.substringBeforeLast('/', "").replace("/", " / ")
+                        val place = if (folder.isEmpty()) "Top level" else if (note.parentId != null) folder else "$folder (folder deleted, restores to the top level)"
+                        val date = remember(note) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(note.deletedAt)) }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(note.name, style = MaterialTheme.typography.titleSmall)
+                                Text(place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(date, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { onRestore(note) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Restore ${note.name}" }) { Text("Restore") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") } },
     )
 }
 

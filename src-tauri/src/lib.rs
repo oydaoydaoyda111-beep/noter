@@ -146,6 +146,13 @@ async fn prune_backups(state: State<'_, VaultState>) -> Result<(), String> {
         .map_err(|_| "Could not clean up old copies.")?
 }
 #[tauri::command]
+async fn deleted_notes(state: State<'_, VaultState>) -> Result<Vec<vault::DeletedNote>, String> {
+    let folder = root(&state)?;
+    tauri::async_runtime::spawn_blocking(move || vault::deleted_notes(&folder))
+        .await
+        .map_err(|_| "Could not read deleted notes.")?
+}
+#[tauri::command]
 async fn workspace_revision(
     state: State<'_, VaultState>,
     probe: State<'_, RevisionState>,
@@ -398,6 +405,7 @@ pub fn run() {
             missing_workspace_files,
             accept_missing_files,
             prune_backups,
+            deleted_notes,
             save_workspace,
             preserve_workspace_edits,
             workspace_revision,

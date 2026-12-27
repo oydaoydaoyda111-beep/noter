@@ -86,11 +86,13 @@ import app.noter.model.Note
 import app.noter.model.WorkspaceOps
 import app.noter.model.backlinks
 import app.noter.model.suggestNotes
+import app.noter.storage.DeletedNote
 import app.noter.storage.MissingFilesException
 import app.noter.state.FinanceViewModel
 import app.noter.state.Screen
 import app.noter.ui.finance.FinanceScreen
 import app.noter.state.WorkspaceViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -214,11 +216,20 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
     }
 
     if (settingsOpen) {
+        var showDeleted by remember { mutableStateOf(false) }
+        if (showDeleted) {
+            var deleted by remember { mutableStateOf<List<DeletedNote>?>(null) }
+            var problem by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                try { deleted = vm.deletedNotes() } catch (error: CancellationException) { throw error } catch (error: Exception) { problem = error.message ?: "Could not read deleted notes." }
+            }
+            DeletedNotesDialog(deleted, problem, onRestore = { note -> vm.restore(note); deleted = deleted?.minus(note) }, onDismiss = { showDeleted = false })
+        }
         BackHandler { settingsOpen = false }
         SettingsScreen(
             settings = workspace.settings, folderName = vm.folderName, onChange = vm::updateSettings,
             accounts = financeVm.finance?.accounts?.filter { it.archived != true }?.map { it.name }.orEmpty(),
-            onChangeFolder = onChangeFolder, onReload = { settingsOpen = false; vm.reload(); financeVm.reload() }, onClose = { settingsOpen = false },
+            onChangeFolder = onChangeFolder, onReload = { settingsOpen = false; vm.reload(); financeVm.reload() }, onShowDeleted = { showDeleted = true }, onClose = { settingsOpen = false },
         )
         return
     }
@@ -394,7 +405,7 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
             val node = workspace.nodes[current.id]
             val extra = if (node is Folder) " and everything inside it" else ""
             MessageDialog(
-                "Delete \"${node?.name.orEmpty()}\"?", "This removes it$extra from the workspace. Previous note versions are kept in .noter/trash.",
+                "Delete \"${node?.name.orEmpty()}\"?", "This removes it$extra from the workspace. You can restore deleted notes for 30 days from Settings → Recently deleted.",
                 "Delete", "Cancel", { vm.delete(current.id); dialog = null }, { dialog = null },
             )
         }

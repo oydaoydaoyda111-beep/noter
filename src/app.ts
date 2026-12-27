@@ -1,4 +1,4 @@
-import { readWorkspaceSnapshot, adoptWorkspaceSnapshot, workspaceChanged, financeChanged, flushFiles, chooseFolder, readDocument, writeDocument, readLastSection, saveLastSection, preserveWorkspaceEdits, saveViewState, readClipboardText, pruneBackups } from './desktop/platform';
+import { readWorkspaceSnapshot, adoptWorkspaceSnapshot, workspaceChanged, financeChanged, flushFiles, chooseFolder, readDocument, writeDocument, readLastSection, saveLastSection, preserveWorkspaceEdits, saveViewState, readClipboardText, pruneBackups, deletedNotes } from './desktop/platform';
 import { missingFilesNotice } from './desktop/startup';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -10,6 +10,7 @@ import { createTree } from './tree/tree';
 import { createTabs } from './tabs/tabs';
 import { createSearch } from './search/search';
 import { applySettings, openSettings } from './settings/settings';
+import { openDeletedNotes } from './settings/deleted';
 import { askDialog } from './ui/dialog';
 import { showMenu, type MenuItem } from './ui/menu';
 import { animateDocument } from './ui/motion';
@@ -89,7 +90,7 @@ export async function startApp(mount: HTMLElement) {
   const noteMenuButton = get<HTMLButtonElement>('note-actions');
   const saveStatus = get('save-status');
   const warning = get('storage-warning');
-  function applicationSettings() { openSettings(store, finance.accounts(), { reload: reloadFiles, chooseFolder: switchFolder, exportNotes, importNotes }); }
+  function applicationSettings() { openSettings(store, finance.accounts(), { reload: reloadFiles, chooseFolder: switchFolder, showDeleted, exportNotes, importNotes }); }
   const finance = createFinance(get('finance-panel'), () => store.workspace.settings, applicationSettings, name => store.configure({ financeDefaultAccount: name }));
   let showingFinance = false;
   function section(isFinance: boolean) {
@@ -234,10 +235,21 @@ export async function startApp(mount: HTMLElement) {
   async function remove(node: WorkspaceNode) {
     const confirmed = await askDialog({
       title: `Delete “${node.name}”?`,
-      description: node.type === 'folder' ? 'This folder will be removed from the workspace. Its notes are kept in .noter/trash.' : 'This note will move to .noter/trash in your workspace folder.',
+      description: node.type === 'folder' ? 'This folder will be removed. You can restore its notes for 30 days from Settings → Workspace → Recently deleted.' : 'You can restore this note for 30 days from Settings → Workspace → Recently deleted.',
       submit: `Delete ${node.type}`, danger: true,
     });
     if (confirmed) { store.remove(node.id); saveNow(); }
+  }
+
+  async function showDeleted() {
+    commitTitle();
+    if (!await saveNow()) throw new Error('Save your changes before restoring notes.');
+    openDeletedNotes(await deletedNotes(), deleted => {
+      section(false);
+      const node = store.create('note', deleted.name, deleted.parentId, deleted.markdown);
+      void saveNow();
+      return notePath(node.id).split('/').join(' / ');
+    });
   }
 
   function moveTargets(node: WorkspaceNode) {

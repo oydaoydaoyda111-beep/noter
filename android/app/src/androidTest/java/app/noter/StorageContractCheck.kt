@@ -22,6 +22,7 @@ import app.noter.finance.validateTransaction
 import app.noter.model.normalizeSettings
 import app.noter.model.toJson
 import app.noter.model.Note
+import app.noter.model.Workspace
 import app.noter.model.WorkspaceOps
 import app.noter.storage.SyncConflictException
 import app.noter.storage.Vault
@@ -51,6 +52,7 @@ class StorageContractCheck : Instrumentation() {
             checkFinanceFormat()
             checkSettingsFormat()
             checkVaultFormat()
+            checkDeletedNotes()
             checkSafeReplacement(targetContext)
             checkNoteSearch()
             checkNoteLinks()
@@ -188,6 +190,54 @@ class StorageContractCheck : Instrumentation() {
         check(normalizeSettings(JSONObject().put("documentWidth", 720.5).put("financePageSize", 25.5)).let {
             it.documentWidth == 790 && it.financePageSize == 50
         })
+    }
+
+    private fun checkDeletedNotes() = withTestSaf(targetContext) { saf ->
+        val vault = Vault(saf)
+        var (workspace, revision) = vault.load().let { it.workspace to it.revision }
+        fun save(next: Workspace) {
+            revision = vault.save(next, revision)
+            workspace = next
+        }
+        fun add(name: String, parent: String?, text: String): String {
+            val (next, id) = WorkspaceOps.addNote(workspace, name, parent, text)
+            workspace = next
+            return id
+        }
+        workspace = WorkspaceOps.addFolder(workspace, "Work", null)
+        val folder = workspace.rootIds.single()
+        val asked = add("What?", folder, "Question\n")
+        val old = add("Old", null, "Same\n")
+        save(workspace)
+        // Renamed, then edited: its old path and old text are gone, but the note is not deleted.
+        save(WorkspaceOps.rename(workspace, old, "New"))
+        save(WorkspaceOps.edit(workspace, old, "Changed\n"))
+        check(vault.deletedNotes(workspace).isEmpty()) { "A renamed note was listed as deleted" }
+        save(WorkspaceOps.delete(workspace, asked))
+        val deleted = vault.deletedNotes(workspace).single()
+        check(deleted.name == "What?" && deleted.parentId == folder && deleted.markdown == "Question\n")
+        // The name was taken meanwhile: both notes exist after the restore.
+        add("What?", folder, "Newer\n")
+        val back = add(deleted.name, deleted.parentId, deleted.markdown)
+        check(workspace.nodes.getValue(back).name == "What? 2")
+        save(workspace)
+        check(vault.deletedNotes(workspace).isEmpty()) { "A restored note was still listed" }
+        // Opening can publish portable names, so later saves continue from this state.
+        val reopened = vault.load()
+        workspace = reopened.workspace
+        revision = reopened.revision
+        check(workspace.nodes.values.filterIsInstance<Note>().map { it.markdown }.toSet() == setOf("Changed\n", "Newer\n", "Question\n"))
+        save(WorkspaceOps.delete(workspace, folder))
+        val listed = vault.deletedNotes(workspace)
+        check(listed.map { it.markdown }.toSet() == setOf("Newer\n", "Question\n") && listed.all { it.parentId == null })
+        // Folders without a deletion list come from older app versions.
+        fun copy(time: Long, path: String, text: String) = saf.writeAtomic(".noter/trash/$time-${java.util.UUID.randomUUID()}/$path", text.toByteArray(), mustBeAbsent = true)
+        copy(1, "New.md", "Before\n")
+        copy(2, "Before move.md", "Changed\n")
+        copy(3, "Gone.md", "First\n")
+        copy(4, "Gone.md", "Last\n")
+        val older = vault.deletedNotes(workspace).filter { it.deletedAt < 10 }.single()
+        check(older.path == "Gone.md" && older.markdown == "Last\n") { "Copies from older versions were listed wrongly" }
     }
 
     private fun checkVaultFormat() = withTestSaf(targetContext) { saf ->

@@ -34,6 +34,9 @@ class MissingFilesException(val paths: List<String>) : SyncConflictException(
         paths.take(8).joinToString("\n") + (if (paths.size > 8) "\nand ${paths.size - 8} more" else ""),
 )
 
+/** A note in `.noter/trash` that can be restored; [parentId] is its former folder if the workspace still has it. */
+class DeletedNote(val path: String, val name: String, val parentId: String?, val deletedAt: Long, val markdown: String)
+
 private const val MAX_NOTE = 10_000_000L
 private const val MAX_TOTAL = 100_000_000L
 private const val MANIFEST = ".noter/workspace.json"
@@ -58,6 +61,8 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
     }
 
     private companion object {
+        /** Names the notes a save deleted, by their old path. Copies of renamed or moved notes are not in it. */
+        const val DELETED_LIST = "deleted.json"
         const val BACKUP_INTERVAL_NS = 600_000_000_000L
         const val READ_THREADS = 4
         const val AUDIT_INTERVAL_NS = 600_000_000_000L
@@ -441,6 +446,59 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         }
     }
 
+    /** A note name without the number that keeps names unique, so a restored "Note 2" matches "Note". */
+    private fun plainName(path: String) = path.substringAfterLast('/').lowercase().removeSuffix(".md").trimEnd { it in "0123456789 ()" }
+
+    /**
+     * Deleted notes that `.noter/trash` still holds, newest first, for the saved [workspace]. Trash also keeps copies of
+     * edited, renamed and moved notes, which are left out. Folders without a deletion list come from older app versions:
+     * there a copy counts as deleted if it is the newest one for its path, nothing uses that path now, and no current
+     * note has the same text.
+     */
+    fun deletedNotes(workspace: Workspace): List<DeletedNote> {
+        val trash = saf.resolve(".noter/trash")?.takeIf { it.isDir } ?: return emptyList()
+        val copies = saf.list(trash.doc).filter { it.isDir }
+            .mapNotNull { copy -> BACKUP_NAME.matchEntire(copy.name)?.groupValues?.get(1)?.toLongOrNull()?.let { it to copy } }
+            .sortedWith(compareByDescending<Pair<Long, Entry>> { it.first }.thenByDescending { it.second.name })
+        val current = readManifest().paths
+        val used = current.values.mapTo(HashSet()) { it.lowercase() }
+        val texts = workspace.nodes.values.filterIsInstance<Note>().groupBy({ it.markdown }, { plainName(current[it.id] ?: it.name) })
+        val seen = HashSet<String>()
+        val listed = HashSet<Pair<String, String>>()
+        val result = ArrayList<DeletedNote>()
+        var size = 0L
+        for ((deletedAt, copy) in copies) {
+            val found = TreeMap<String, Entry>()
+            var list: Entry? = null
+            fun walk(doc: String, prefix: String) {
+                for (entry in saf.list(doc)) {
+                    if (entry.isDir) walk(entry.doc, "$prefix${entry.name}/")
+                    else if (entry.name.lowercase().endsWith(".md")) found[prefix + entry.name] = entry
+                    else if (prefix.isEmpty() && entry.name == DELETED_LIST) list = entry
+                }
+            }
+            walk(copy.doc, "")
+            val names = list?.let { runCatching { JSONObject(decode(saf.read(it.doc), DELETED_LIST)) }.getOrNull() }
+            for ((path, entry) in found) {
+                val newest = seen.add(path.lowercase())
+                if (if (names != null) !names.has(path) else !newest || path.lowercase() in used) continue
+                val text = runCatching { decode(saf.read(entry.doc, MAX_NOTE), path) }.getOrNull() ?: continue
+                val present = texts[text]?.let { names == null || plainName(path) in it } == true
+                if (present || !listed.add(path.lowercase() to text)) continue
+                size += entry.size
+                // shortcut: the list holds at most 100 MB of the newest notes, load text on restore if that is too little.
+                if (size > MAX_TOTAL) return result
+                val parent = path.substringBeforeLast('/', "")
+                result += DeletedNote(
+                    path, names?.optString(path)?.takeIf { it.isNotEmpty() } ?: path.substringAfterLast('/').dropLast(3),
+                    current.entries.firstOrNull { (id, folder) -> folder.equals(parent, ignoreCase = true) && workspace.nodes[id] is Folder }?.key,
+                    deletedAt, text,
+                )
+            }
+        }
+        return result
+    }
+
     /** Loads the workspace and drops the [accepted] missing files from its metadata; other missing files still stop loading. */
     fun load(accepted: Collection<String> = emptyList()): Loaded {
         val cache = readCache()
@@ -721,6 +779,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
         // Keep changed/deleted files in recoverable trash before moving or replacing them.
         val trash = ".noter/trash/${System.currentTimeMillis()}-${UUID.randomUUID()}"
         val previousNodes = previous.workspace.optJSONObject("nodes")
+        var deleted: JSONObject? = null
         for ((id, old) in previous.paths) {
             if (previousNodes?.optJSONObject(id)?.optString("type") != "note") continue
             val note = workspace.nodes[id] as? Note
@@ -729,6 +788,7 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
             if (!moved && (text == note?.markdown || backupIsRecent(old))) continue
             saf.writeAtomic("$trash/$old", text.toByteArray(), mustBeAbsent = true)
             if (!moved) rememberBackup(old)
+            else deleted = (deleted ?: JSONObject()).apply { if (id !in paths) put(old, previousNodes.getJSONObject(id).getString("name")) }
         }
         if (revision(true) != expected) {
             throw SyncConflictException("Files changed while preparing the save. Your edits are still in memory.")
@@ -800,6 +860,8 @@ class Vault(private val saf: Saf, cacheDirectory: File? = null) {
             throw SyncConflictException("Files changed while saving. Reload the folder before saving again; your edits are still here.")
         }
         remember(verified, expectedResult)
+        // The save is complete; without the list, [deletedNotes] compares the copies with the current notes.
+        deleted?.let { runCatching { saf.writeAtomic("$trash/$DELETED_LIST", it.toString(2).toByteArray(), mustBeAbsent = true) } }
         return expectedResult
     }
 }

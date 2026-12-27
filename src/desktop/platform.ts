@@ -19,6 +19,8 @@ export function missingFiles() { return invoke<string[]>('missing_workspace_file
 export function acceptMissingFiles(paths: string[]) { return invoke<void>('accept_missing_files', { paths }); }
 /** Deletes trash and recovery copies older than 30 days. */
 export function pruneBackups() { return invoke<void>('prune_backups'); }
+export interface DeletedNote { path: string; name: string; parentId: string | null; deletedAt: number; markdown: string }
+export function deletedNotes() { return invoke<DeletedNote[]>('deleted_notes'); }
 export async function workspaceChanged(force = false) { return revision !== await invoke<string>('workspace_revision', { force }); }
 export interface PreservedEdits { snapshot: string; folder: string | null; notes: number }
 export async function preserveWorkspaceEdits(workspace: unknown) {

@@ -56,12 +56,12 @@ export function createStore(initial: Workspace) {
       if (workspace.activeNoteId === id) workspace.activeNoteId = workspace.openTabs[Math.min(index, workspace.openTabs.length - 1)] ?? null;
       emit('tabs');
     },
-    create(type: 'note' | 'folder', name: string, parentId: string | null): WorkspaceNode {
+    create(type: 'note' | 'folder', name: string, parentId: string | null, markdown = ''): WorkspaceNode {
       if (parentId && workspace.nodes[parentId]?.type !== 'folder') parentId = null;
       const id = crypto.randomUUID();
       const now = Date.now();
       const base = { id, name: nameFor(name, type, parentId), parentId, createdAt: now, updatedAt: now };
-      const node: Note | Folder = type === 'note' ? { ...base, type, markdown: '' } : { ...base, type, children: [] };
+      const node: Note | Folder = type === 'note' ? { ...base, type, markdown } : { ...base, type, children: [] };
       workspace.nodes[id] = node;
       siblings(parentId).push(id);
       expand(parentId);

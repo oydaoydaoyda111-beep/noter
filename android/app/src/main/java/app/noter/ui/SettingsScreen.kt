@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
@@ -132,6 +133,7 @@ fun SettingsScreen(
     onChange: ((Settings) -> Settings) -> Unit,
     onChangeFolder: () -> Unit,
     onReload: () -> Unit,
+    onShowDeleted: () -> Unit,
     onClose: () -> Unit,
 ) {
     Scaffold(
@@ -221,6 +223,10 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onReload, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.small) {
                         Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                         Text("Reload synced files", Modifier.padding(start = 8.dp))
+                    }
+                    OutlinedButton(onClick = onShowDeleted, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.small) {
+                        Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
+                        Text("Recently deleted", Modifier.padding(start = 8.dp))
                     }
                 }
                 Text(

@@ -17,6 +17,7 @@ import app.noter.model.NoteDatabase
 import app.noter.model.NoteResolver
 import app.noter.model.databaseMarkdown
 import app.noter.model.FileResolver
+import app.noter.storage.DeletedNote
 import app.noter.storage.MissingFilesException
 import app.noter.storage.Saf
 import app.noter.storage.SyncConflictException
@@ -299,6 +300,19 @@ class WorkspaceViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun edit(id: String, markdown: String) = change { WorkspaceOps.edit(it, id, markdown) }
     fun createNote(name: String, parentId: String?) = change { WorkspaceOps.addNote(it, name, parentId).first }
+    /** Deleted notes that can be restored; edits are saved first so the trash and the note tree agree. */
+    suspend fun deletedNotes(): List<DeletedNote> {
+        flush()
+        if (dirty) throw IllegalStateException("Save your changes before restoring notes.")
+        val target = vault ?: throw IllegalStateException("Open your workspace first.")
+        val snapshot = workspace
+        return withContext(Dispatchers.IO) { target.deletedNotes(snapshot) }
+    }
+    /** Puts a deleted note back under a free name; its trash copy stays. */
+    fun restore(note: DeletedNote) {
+        change { WorkspaceOps.addNote(it, note.name, note.parentId, note.markdown).first }
+        flushNow()
+    }
     fun createDatabase(name: String, parentId: String?) = change {
         val (workspace, id) = WorkspaceOps.addNote(it, name, parentId)
         WorkspaceOps.edit(workspace, id, databaseMarkdown(NoteDatabase.create(name)))

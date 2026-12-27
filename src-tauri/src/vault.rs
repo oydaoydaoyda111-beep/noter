@@ -913,12 +913,19 @@ fn save_before_change(
     }
     // Keep changed/deleted files in recoverable trash before moving or replacing them.
     let trash = format!(".noter/trash/{}-{}", now(), Uuid::new_v4());
+    let mut deleted: Option<BTreeMap<String, Value>> = None;
     for (id, old) in &previous.paths {
         if previous.workspace["nodes"][id]["type"] != "note" {
             continue;
         }
         let source = safe_path(root, old)?;
         let moved = paths.get(id).is_none_or(|path| path != old);
+        if moved && source.is_file() {
+            let deleted = deleted.get_or_insert_default();
+            if !paths.contains_key(id) {
+                deleted.insert(old.clone(), previous.workspace["nodes"][id]["name"].clone());
+            }
+        }
         let content = disk.get(old).and_then(|value| value.as_deref());
         let edited = content != nodes.get(id).and_then(|node| node["markdown"].as_str());
         if (moved || (edited && !backup_is_recent(root, old))) && source.is_file() {
@@ -962,7 +969,10 @@ fn save_before_change(
     }
     // Keep source paths until the manifest publishes the completed destinations. An
     // interrupted rename then leaves readable copies rather than broken note IDs.
-    for (id, relative) in &paths {
+    // Parents first: writing a note creates its folder, which would then look like an outside change.
+    let mut ordered_paths: Vec<_> = paths.iter().collect();
+    ordered_paths.sort_by_key(|(_, relative)| relative.as_str());
+    for (id, relative) in ordered_paths {
         let target = safe_path(root, relative)?;
         if nodes[id]["type"] == "folder" {
             before_change(relative);
@@ -1020,7 +1030,101 @@ fn save_before_change(
     if revision(root)? != saved_revision {
         return Err("SYNC_CONFLICT: Files changed while saving. Reload the folder before saving again; your edits are still here.".into());
     }
+    if let Some(deleted) = deleted {
+        // The save is complete; without the list, `deleted_notes` compares the copies with the current notes.
+        let _ = serde_json::to_vec_pretty(&deleted).map_err(|e| e.to_string())
+            .and_then(|list| atomic_write(&safe_path(root, &format!("{trash}/{DELETED_LIST}"))?, &list));
+    }
     Ok(saved_revision)
+}
+/// Names the notes a save deleted, by their old path. Copies of renamed or moved notes are not in it.
+const DELETED_LIST: &str = "deleted.json";
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedNote {
+    path: String,
+    name: String,
+    /// The folder the note was in, if the workspace still has it.
+    parent_id: Option<String>,
+    deleted_at: u64,
+    markdown: String,
+}
+fn trashed_paths(folder: &Path, prefix: &str, found: &mut Vec<String>) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let (Ok(kind), Ok(name)) = (entry.file_type(), entry.file_name().into_string()) else { continue };
+        if kind.is_dir() {
+            trashed_paths(&entry.path(), &format!("{prefix}{name}/"), found);
+        } else if kind.is_file() && name.to_lowercase().ends_with(".md") {
+            found.push(format!("{prefix}{name}"));
+        }
+    }
+}
+/// A note name without the number that keeps names unique, so a restored "Note 2" matches "Note".
+fn plain_name(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    name.trim_end_matches(".md").trim_end_matches(|c: char| c.is_ascii_digit() || " ()".contains(c)).to_string()
+}
+/// Deleted notes that `.noter/trash` still holds, newest first. Trash also keeps copies of edited, renamed and moved
+/// notes, which are left out. Folders without a deletion list come from older app versions: there a copy counts as
+/// deleted if it is the newest one for its path, nothing uses that path now, and no current note has the same text.
+pub fn deleted_notes(root: &Path) -> Result<Vec<DeletedNote>> {
+    let entries = match fs::read_dir(safe_path(root, ".noter/trash")?) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(error("Could not read deleted notes", e)),
+    };
+    let mut copies: Vec<(u64, PathBuf)> = entries.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let (millis, id) = name.split_once('-')?;
+        Uuid::parse_str(id).ok()?;
+        Some((millis.parse().ok()?, entry.path()))
+    }).collect();
+    copies.sort_by(|a, b| b.cmp(a));
+    let (disk, metadata) = read_snapshot(root)?;
+    let current = manifest(metadata.as_deref())?;
+    let used: HashSet<_> = disk.keys().map(|path| path.to_lowercase()).collect();
+    let mut texts: HashMap<&str, Vec<String>> = HashMap::new();
+    for (path, text) in &disk {
+        if let Some(text) = text {
+            texts.entry(text).or_default().push(plain_name(path));
+        }
+    }
+    let (mut seen, mut listed, mut size, mut result) = (HashSet::new(), HashSet::new(), 0, Vec::new());
+    for (deleted_at, folder) in copies {
+        let names = fs::read(folder.join(DELETED_LIST)).ok().and_then(|bytes| serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok());
+        let mut paths = Vec::new();
+        trashed_paths(&folder, "", &mut paths);
+        paths.sort();
+        for path in paths {
+            let newest = seen.insert(path.to_lowercase());
+            if !names.as_ref().map_or(newest && !used.contains(&path.to_lowercase()), |names| names.contains_key(&path)) {
+                continue;
+            }
+            let file = folder.join(&path);
+            if fs::metadata(&file).map_or(true, |found| found.len() > MAX_NOTE) {
+                continue;
+            }
+            let Ok(markdown) = read_note(&file) else { continue };
+            let present = texts.get(markdown.as_str()).is_some_and(|notes| names.is_none() || notes.contains(&plain_name(&path)));
+            if present || !listed.insert((path.to_lowercase(), Sha256::digest(markdown.as_bytes()))) {
+                continue;
+            }
+            size += markdown.len();
+            // shortcut: the list holds at most 100 MB of the newest notes, load text on restore if that is too little.
+            if size > 100_000_000 {
+                return Ok(result);
+            }
+            let (parent, file_name) = path.rsplit_once('/').unwrap_or(("", &path));
+            result.push(DeletedNote {
+                name: names.as_ref().and_then(|names| names.get(&path)).cloned().unwrap_or_else(|| file_name[..file_name.len() - 3].to_string()),
+                parent_id: current.paths.iter().find(|(id, folder)| folder.to_lowercase() == parent.to_lowercase() && current.workspace["nodes"][id]["type"] == "folder").map(|(id, _)| id.clone()),
+                deleted_at,
+                markdown,
+                path,
+            });
+        }
+    }
+    Ok(result)
 }
 const BACKUP_RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Removes note copies in `.noter/trash` and `.noter/recovery` made more than 30 days ago. Only folders
@@ -1597,6 +1701,92 @@ mod tests {
         assert!(!root.path().join("Personal/✅ October 2.md").exists());
         assert!(root.path().join("✅ October 2.md").exists());
         assert_eq!(load(root.path()).unwrap().workspace, moved);
+    }
+    #[test]
+    fn a_new_folder_and_its_notes_save_together_whatever_their_ids() {
+        let root = tempfile::tempdir().unwrap();
+        let empty = load(root.path()).unwrap();
+        let node = |id: &str, kind: &str, parent: Value| json!({"id": id, "name": id, "type": kind, "parentId": parent, "createdAt": 1, "updatedAt": 1});
+        let mut next = workspace();
+        let (mut outer, mut inner, mut note) = (node("z", "folder", Value::Null), node("y", "folder", json!("z")), node("a", "note", json!("y")));
+        outer["children"] = json!(["y"]);
+        inner["children"] = json!(["a"]);
+        note["markdown"] = json!("Text\n");
+        next["nodes"] = json!({"z": outer, "y": inner, "a": note});
+        next["rootIds"] = json!(["z"]);
+        next["openTabs"] = json!(["a"]);
+        next["activeNoteId"] = json!("a");
+        let revision = save(root.path(), next.clone(), &empty.revision).unwrap();
+        assert_eq!(fs::read_to_string(root.path().join("z/y/a.md")).unwrap(), "Text\n");
+        next["nodes"]["z"]["name"] = json!("Renamed");
+        save(root.path(), next.clone(), &revision).unwrap();
+        assert_eq!(fs::read_to_string(root.path().join("Renamed/y/a.md")).unwrap(), "Text\n");
+        assert!(!root.path().join("z").exists());
+        assert_eq!(load(root.path()).unwrap().workspace, next);
+    }
+    #[test]
+    fn only_deleted_notes_are_listed_for_restoring() {
+        let root = tempfile::tempdir().unwrap();
+        let empty = load(root.path()).unwrap();
+        let mut current = workspace();
+        let note = |id: &str, name: &str, parent: Value, text: &str| json!({"id": id, "name": name, "type": "note", "parentId": parent, "markdown": text, "createdAt": 1, "updatedAt": 1});
+        current["nodes"]["query"] = note("query", "What?", json!("folder"), "Question\n");
+        current["nodes"]["old"] = note("old", "Old", Value::Null, "Same\n");
+        current["nodes"]["folder"]["children"] = json!(["note", "query"]);
+        current["rootIds"] = json!(["folder", "old"]);
+        let mut revision = save(root.path(), current.clone(), &empty.revision).unwrap();
+        // Renamed, then edited: its old path and old text are gone, but the note is not deleted.
+        current["nodes"]["old"]["name"] = json!("New");
+        revision = save(root.path(), current.clone(), &revision).unwrap();
+        current["nodes"]["old"]["markdown"] = json!("Changed\n");
+        revision = save(root.path(), current.clone(), &revision).unwrap();
+        assert_eq!(deleted_notes(root.path()).unwrap(), []);
+        let full = current.clone();
+        current["nodes"].as_object_mut().unwrap().remove("query");
+        current["nodes"]["folder"]["children"] = json!(["note"]);
+        revision = save(root.path(), current.clone(), &revision).unwrap();
+        let listed = deleted_notes(root.path()).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!((listed[0].name.as_str(), listed[0].parent_id.as_deref(), listed[0].markdown.as_str()), ("What?", Some("folder"), "Question\n"));
+        // Restored under a new ID and a numbered name: no longer listed, and the trash copy stays.
+        let mut restored = full.clone();
+        restored["nodes"].as_object_mut().unwrap().remove("query");
+        restored["nodes"]["back"] = note("back", "What? 2", json!("folder"), "Question\n");
+        restored["nodes"]["folder"]["children"] = json!(["note", "back"]);
+        revision = save(root.path(), restored, &revision).unwrap();
+        assert_eq!(deleted_notes(root.path()).unwrap(), []);
+        // The whole folder is deleted: its notes have no folder to return to.
+        let mut last = full;
+        last["nodes"] = json!({"old": last["nodes"]["old"]});
+        last["rootIds"] = json!(["old"]);
+        last["openTabs"] = json!([]);
+        last["activeNoteId"] = Value::Null;
+        save(root.path(), last, &revision).unwrap();
+        let listed = deleted_notes(root.path()).unwrap();
+        assert_eq!(listed.len(), 3);
+        assert!(listed.iter().all(|note| note.parent_id.is_none() && note.path.starts_with("Personal/")));
+    }
+    #[test]
+    fn copies_from_older_versions_are_compared_with_the_current_notes() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("Here.md"), "Now\n").unwrap();
+        fs::write(root.path().join("Moved.md"), "Moved text\n").unwrap();
+        load(root.path()).unwrap();
+        let copy = |time: u64, path: &str, text: &str| {
+            let file = root.path().join(format!(".noter/trash/{time}-{}", Uuid::new_v4())).join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        copy(1, "Here.md", "Before\n");
+        copy(2, "Before move.md", "Moved text\n");
+        copy(3, "Gone.md", "First\n");
+        copy(4, "Gone.md", "Last\n");
+        copy(5, "finance/log-abc.jsonl", "{}\n");
+        fs::create_dir_all(root.path().join(".noter/trash/mine")).unwrap();
+        fs::write(root.path().join(".noter/trash/mine/Own.md"), "Own\n").unwrap();
+        let listed = deleted_notes(root.path()).unwrap();
+        assert_eq!(listed, [DeletedNote { path: "Gone.md".into(), name: "Gone".into(), parent_id: None, deleted_at: 4, markdown: "Last\n".into() }]);
+        assert_eq!(deleted_notes(tempfile::tempdir().unwrap().path()).unwrap(), []);
     }
     #[test]
     fn cleanup_removes_only_old_note_copies() {
