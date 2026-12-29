@@ -379,3 +379,11 @@ select:is(.field-input, .setting-select, .block-select, .database-condition-valu
   .app-shell:not(.is-writing) .has-outline .find-bar { right: 254px; width: min(400px, calc(100% - 278px)); }
 }
 @media (max-width: 900px) { .outline, #toggle-outline { display: none; } }
+
+.recent-notes { width: min(400px, 100%); margin-top: 36px; text-align: left; }
+.recent-notes h2 { margin: 0 0 6px; padding: 0 12px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.recent-note { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--text-body); font-size: 14px; text-align: left; }
+.recent-note:hover { background: var(--surface-hover); color: var(--text-primary); }
+.recent-name, .recent-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-path { flex: 1; min-width: 60px; color: var(--text-muted); font-size: 12px; text-align: right; }
+@media (max-height: 620px) { .empty-illustration { display: none; } }

@@ -77,6 +77,7 @@ export async function startApp(mount: HTMLElement) {
           <h1>Every thought starts somewhere.</h1>
           <p>Open a note from your workspace,<br />or give a new idea a page of its own.</p>
           <button id="empty-create" class="button-primary" type="button">Create a note</button>
+          <section id="recent-notes" class="recent-notes" aria-label="Recently edited notes" hidden></section>
         </div>
         <footer class="status-bar"><div id="document-stats"></div><div class="status-right"><span class="format-caption">Markdown</span><span class="status-separator"></span><span id="save-status" class="save-status" role="status" aria-live="polite"><span class="save-dot"></span><span id="save-label">Saved locally</span></span></div></footer>
       </main>
@@ -356,6 +357,12 @@ export async function startApp(mount: HTMLElement) {
   }
   const toggleOutline = () => { setOutline(!outlineOpen); persistView(); };
 
+  let selectionCounted = false;
+  document.addEventListener('selectionchange', () => {
+    if (!selectionCounted && getSelection()?.isCollapsed !== false) return;
+    clearTimeout(statsTimer); statsTimer = setTimeout(updateStats, 150);
+  });
+
   function updateStats() {
     const walker = document.createTreeWalker(editorRoot, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest('.database-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     const parts: string[] = [];
@@ -364,6 +371,10 @@ export async function startApp(mount: HTMLElement) {
     const words = text ? text.split(/\s+/).length : 0;
     const stats = get('document-stats');
     stats.replaceChildren();
+    const selection = getSelection();
+    const selected = store.activeNote && selection?.anchorNode && editorRoot.contains(selection.anchorNode) && editorRoot.contains(selection.focusNode) ? selection.toString().replace(/\u200b/g, '').trim() : '';
+    selectionCounted = !!selected;
+    if (selected) { const count = selected.split(/\s+/).length; stats.textContent = `${count.toLocaleString()} of ${words.toLocaleString()} ${words === 1 ? 'word' : 'words'} selected`; return; }
     if (store.activeNote) stats.append(el('span', '', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`), el('span', 'stats-dot', '·'), el('span', 'character-count', `${text.length.toLocaleString()} ${text.length === 1 ? 'character' : 'characters'}`));
     else stats.textContent = `${Object.values(store.workspace.nodes).filter(node => node.type === 'note').length} notes in your workspace`;
   }
@@ -373,6 +384,15 @@ export async function startApp(mount: HTMLElement) {
     search.reset();
     for (let folder: string | null = id; folder; folder = store.workspace.nodes[folder].parentId) if (store.workspace.collapsedFolders.includes(folder)) store.toggleFolder(folder);
     get('file-tree').querySelector<HTMLElement>(`.tree-control[data-id="${CSS.escape(id)}"]`)?.focus();
+  }
+
+  function renderRecent() {
+    const recent = store.activeNote ? [] : allNotes().sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5), container = get('recent-notes');
+    container.hidden = !recent.length; container.replaceChildren(el('h2', '', 'Recently edited'));
+    for (const note of recent) {
+      const item = el('button', 'recent-note'); item.type = 'button'; item.onclick = () => open(note.id);
+      item.append(el('span', 'recent-name', note.name), el('span', 'recent-path', store.path(note.id).join(' / '))); container.append(item);
+    }
   }
 
   function renderNote() {
@@ -403,7 +423,7 @@ export async function startApp(mount: HTMLElement) {
       scroller.scrollTop = shownNoteId ? scrollPositions.get(shownNoteId) ?? 0 : 0;
       if (note) animateDocument(documentPage);
     }
-    updateStats();
+    updateStats(); renderRecent();
     // Reading every note for links must not delay showing this one.
     scheduleBacklinks(30);
     if (showingFinance) document.title = 'Finance — Noter';
