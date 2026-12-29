@@ -186,17 +186,21 @@ private fun Table(data: NoteDatabase, rows: List<DatabaseRow>, open: (DatabaseRo
 }
 
 @Composable
-private fun RecordCard(data: NoteDatabase, row: DatabaseRow, open: (DatabaseRow) -> Unit, duplicate: (DatabaseRow) -> Unit, remove: (DatabaseRow) -> Unit, extra: @Composable ColumnScope.() -> Unit = {}) {
+private fun RecordCard(data: NoteDatabase, row: DatabaseRow, grouped: DatabaseColumn, open: (DatabaseRow) -> Unit, duplicate: (DatabaseRow) -> Unit, remove: (DatabaseRow) -> Unit, extra: @Composable ColumnScope.() -> Unit = {}) {
     Surface(onClick = { open(row) }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth().semantics { role = Role.Button; contentDescription = "Edit ${data.rowTitle(row)}" }) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 12.dp)) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(data.rowTitle(row), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(data.rowTitle(row), Modifier.weight(1f).padding(vertical = 6.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 RowMenu(data, row, { open(row) }, { duplicate(row) }, { remove(row) })
             }
             val primary = data.columns.firstOrNull { it.type == "text" } ?: data.columns.first()
-            data.visibleColumns().filter { it.id != primary.id && data.cell(row, it).isNotEmpty() }.take(3).forEach { column ->
-                Text("${column.name}: ${data.cell(row, column)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val filled = data.visibleColumns().filter { column ->
+                val value = data.cell(row, column)
+                column.id != primary.id && column.id != grouped.id && value.isNotEmpty() && (column.type != "checkbox" || value == "true")
+            }
+            filled.take(3).forEach { column ->
+                Text(if (column.type == "checkbox") "✓ ${column.name}" else "${column.name}: ${data.cell(row, column)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             extra()
         }
@@ -221,7 +225,7 @@ private fun Board(data: NoteDatabase, rows: List<DatabaseRow>, open: (DatabaseRo
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (members.isEmpty()) item { Text("No matching records", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(members, key = { it.id }) { row ->
-                        RecordCard(data, row, open, duplicate, remove) { TextButton(onClick = { move = row }) { Text("Move to…") } }
+                        RecordCard(data, row, column, open, duplicate, remove) { TextButton(onClick = { move = row }, contentPadding = PaddingValues(end = 12.dp)) { Text("Move to…") } }
                     }
                 }
             }
@@ -257,7 +261,11 @@ private fun Calendar(data: NoteDatabase, rows: List<DatabaseRow>, day: LocalDate
                         shape = MaterialTheme.shapes.small, color = if (day == date) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.weight(1f).semantics { contentDescription = "$date, ${dates[date.toString()].orEmpty().size} records" }) {
                         Column(Modifier.padding(7.dp).heightIn(min = 40.dp)) {
-                            Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge)
+                            Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge, color = when {
+                                YearMonth.from(date) != month -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                date == LocalDate.now() -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            })
                             Text(dates[date.toString()]?.size?.toString().orEmpty(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -269,7 +277,7 @@ private fun Calendar(data: NoteDatabase, rows: List<DatabaseRow>, day: LocalDate
             Text(day?.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")) ?: "Without a date", style = MaterialTheme.typography.titleMedium)
         }
         if (agenda.isEmpty()) item { Text("No matching records", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(agenda, key = { it.id }) { row -> RecordCard(data, row, open, duplicate, remove) }
+        items(agenda, key = { it.id }) { row -> RecordCard(data, row, column, open, duplicate, remove) }
     }
 }
 

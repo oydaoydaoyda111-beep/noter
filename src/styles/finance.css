@@ -186,6 +186,7 @@
 .finance-planned-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-strong); }
 .finance-planned-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .finance-planned-editor { display: flex; gap: 6px; width: 100%; }
+.finance-planned-editor .field-input { margin-top: 0; }
 .finance-planned-editor input:first-child { flex: 1; min-width: 0; }
 .finance-planned-editor input[name="planned-amount"] { width: 110px; }
 .finance-planned-dialog .negative { color: var(--danger); }

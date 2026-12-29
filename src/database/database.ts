@@ -7,6 +7,8 @@ import { activeView, columnWidth, createSavedView, duplicateRows, optionColor, o
 import { calendarView, kanbanView, recordTitle, type ViewActions } from './views';
 
 const bound = new WeakSet<HTMLElement>();
+// Laying out every record of a very long table or lane makes opening and typing slow.
+const shownRows = 100, shownCards = 50;
 const badges: Record<ColumnType, string> = { text: 'T', number: '#', select: '⌄', date: '◷', checkbox: '✓' };
 
 interface PropertyDraft extends Omit<Column, 'id'> { optionRenames: Record<string, string>; }
@@ -290,6 +292,9 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   propertiesButton.setAttribute('aria-expanded', 'false');
   toolbar.append(search, clearSort, propertiesButton);
   let propertiesOpen = false;
+  // The record just added or moved stays visible even past the limit.
+  let showAll = false, recentRow = '';
+  const fullLanes = new Set<string>();
   const propertiesPanel = el('div', 'database-properties-panel');
   propertiesPanel.id = `properties-${crypto.randomUUID()}`;
   propertiesPanel.hidden = true;
@@ -323,7 +328,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
     addRow: defaults => void editRecord(undefined, defaults),
     moveRow: (row, column, value) => {
       if (row.cells[column.id] === value) return;
-      before(true); row.cells[column.id] = value; renderContent(); commit();
+      before(true); row.cells[column.id] = value; recentRow = row.id; renderContent(); commit();
       const card = Array.from(viewHost.querySelectorAll<HTMLElement>('.database-card')).find(card => card.dataset.rowId === row.id);
       card?.querySelector<HTMLElement>('select')?.focus({ preventScroll: true }); card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
@@ -334,6 +339,11 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       (trigger && !trigger.disabled ? trigger : viewButtons.get('calendar'))?.focus({ preventScroll: true });
     },
     addProperty: type => void editProperty(undefined, type),
+    laneRows: (lane, rows) => fullLanes.has(lane) ? rows : rows.filter((row, index) => index < shownCards || row.id === recentRow),
+    showLane: lane => {
+      fullLanes.add(lane); renderContent();
+      viewHost.querySelectorAll<HTMLElement>('.database-lane').forEach(item => { if (item.dataset.lane === lane) item.querySelectorAll<HTMLElement>('.database-card-open')[shownCards]?.focus({ preventScroll: true }); });
+    },
   };
 
   function uniqueViewName(name: string, ignoreId?: string) {
@@ -406,7 +416,8 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       const row = el('tr'), cell = el('td', 'database-empty', data.filter.trim() ? 'No rows match your filter.' : 'Your table is ready. Add your first row.');
       cell.colSpan = visibleColumns(data).length + 3; row.append(cell); body.append(row); return;
     }
-    for (const row of rows) {
+    const shown = showAll ? rows : rows.filter((row, index) => index < shownRows || row.id === recentRow);
+    for (const row of shown) {
       const tr = el('tr'); tr.dataset.rowId = row.id;
       const selection = el('td', 'database-selection-cell');
       const checkbox = el('input', 'database-record-select'); checkbox.type = 'checkbox'; checkbox.checked = selectedRows.has(row.id);
@@ -430,6 +441,12 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       const remove = button(`Delete row ${data.rows.indexOf(row) + 1}`, 'database-row-remove'); remove.append(icon('trash'));
       remove.onclick = () => { before(true); data.rows.splice(data.rows.indexOf(row), 1); selectedRows.delete(row.id); renderContent(); commit(); addRow.focus(); };
       rowActions.append(remove); tr.append(rowActions); body.append(tr);
+    }
+    if (shown.length < rows.length) {
+      const row = el('tr'), cell = el('td', 'database-more'); cell.colSpan = visibleColumns(data).length + 3;
+      const all = button(`Show all ${rows.length} records`, 'database-add-row'); all.textContent = `Show all ${rows.length} records`;
+      all.onclick = () => { showAll = true; renderContent(); body.rows[shownRows]?.querySelector<HTMLElement>('.database-cell')?.focus({ preventScroll: true }); };
+      cell.append(all); row.append(cell); body.append(row);
     }
   }
 
@@ -650,7 +667,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
     before(true);
     if (result === 'delete') data.rows.splice(data.rows.indexOf(row), 1);
     else if (existing) existing.cells = result.cells;
-    else { data.rows.push(result); data.filter = ''; filter.value = ''; }
+    else { recentRow = result.id; data.rows.push(result); data.filter = ''; filter.value = ''; }
     renderContent(); commit(); addRow.focus({ preventScroll: true });
   }
 
@@ -658,10 +675,10 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   clearSort.onclick = () => { before(true); data.sort = null; render(); commit(); filter.focus(); };
   addRow.onclick = () => {
     if (data.view !== 'table') { void editRecord(); return; }
-    before(true); const row = newRow(data.columns); data.rows.push(row); data.filter = ''; filter.value = '';
+    before(true); const row = newRow(data.columns); recentRow = row.id; data.rows.push(row); data.filter = ''; filter.value = '';
     renderContent(); commit();
     const target = Array.from(body.rows).find(element => element.dataset.rowId === row.id);
-    target?.querySelector<HTMLElement>('input,select')?.focus();
+    target?.querySelector<HTMLElement>('.database-cell, .database-checkbox')?.focus();
   };
   more.onclick = () => {
     const bounds = more.getBoundingClientRect();

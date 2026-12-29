@@ -10,6 +10,8 @@ export interface ViewActions {
   moveRow(row: Row, column: Column, value: string): void;
   changeMonth(month: string, control: 'previous' | 'next' | 'today'): void;
   addProperty(type: 'date' | 'select'): void;
+  laneRows(lane: string, rows: Row[]): Row[];
+  showLane(lane: string): void;
 }
 
 function recordSelection(data: NoteDatabase, row: Row, actions: ViewActions): HTMLInputElement {
@@ -40,7 +42,7 @@ export function kanbanView(data: NoteDatabase, rows: Row[], actions: ViewActions
   const groups = [...new Set(['', ...column.options, ...data.rows.map(row => String(row.cells[column.id] ?? ''))])];
   let dragged: Row | null = null;
   for (const group of groups) {
-    const lane = el('section', 'database-lane'); lane.style.setProperty('--lane-color', optionPalette[optionColor(column, group)]);
+    const lane = el('section', 'database-lane'); lane.dataset.lane = group; lane.style.setProperty('--lane-color', optionPalette[optionColor(column, group)]);
     lane.setAttribute('aria-label', `${group || 'Unassigned'} lane`);
     const members = rows.filter(row => String(row.cells[column.id] ?? '') === group);
     const header = el('div', 'database-lane-header');
@@ -48,7 +50,8 @@ export function kanbanView(data: NoteDatabase, rows: Row[], actions: ViewActions
     const add = button(`Add record to ${group || 'Unassigned'}`, 'database-lane-add'); add.append(icon('plus'));
     add.onclick = () => actions.addRow({ [column.id]: group }); header.append(add); lane.append(header);
     const cards = el('div', 'database-lane-cards');
-    for (const row of members) {
+    const shown = actions.laneRows(group, members);
+    for (const row of shown) {
       const card = el('article', 'database-card'); card.draggable = true; card.dataset.rowId = row.id;
       const edit = button(`Edit ${recordTitle(data, row)}`, 'database-card-open');
       edit.textContent = recordTitle(data, row); edit.onclick = () => actions.editRow(row);
@@ -71,6 +74,10 @@ export function kanbanView(data: NoteDatabase, rows: Row[], actions: ViewActions
       });
       card.addEventListener('dragend', () => { dragged = null; card.classList.remove('is-dragging'); board.querySelectorAll('.is-drop-target').forEach(item => item.classList.remove('is-drop-target')); });
       cards.append(card);
+    }
+    if (shown.length < members.length) {
+      const all = button(`Show all ${members.length} records in ${group || 'Unassigned'}`, 'database-add-row'); all.textContent = `Show all ${members.length}`;
+      all.onclick = () => actions.showLane(group); cards.append(all);
     }
     if (!members.length) cards.append(el('p', 'database-lane-empty', data.filter.trim() ? 'No matching records' : 'Drop a record here'));
     lane.append(cards);

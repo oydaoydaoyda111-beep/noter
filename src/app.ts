@@ -289,7 +289,7 @@ export async function startApp(mount: HTMLElement) {
     const words = text ? text.split(/\s+/).length : 0;
     const stats = get('document-stats');
     stats.replaceChildren();
-    if (store.activeNote) stats.append(el('span', '', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`), el('span', 'stats-dot', '·'), el('span', 'character-count', `${text.length.toLocaleString()} characters`));
+    if (store.activeNote) stats.append(el('span', '', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`), el('span', 'stats-dot', '·'), el('span', 'character-count', `${text.length.toLocaleString()} ${text.length === 1 ? 'character' : 'characters'}`));
     else stats.textContent = `${Object.values(store.workspace.nodes).filter(node => node.type === 'note').length} notes in your workspace`;
   }
 

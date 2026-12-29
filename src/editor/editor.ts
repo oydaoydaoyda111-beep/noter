@@ -245,6 +245,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     const range = selectionRange(root);
     if (!range) return;
     const element = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+    if (element?.closest('.database-block')) return;
     const block = currentBlock(root);
     let style = block?.tagName.toLowerCase() ?? 'p';
     if (element?.closest('pre')) style = 'pre';
@@ -1154,7 +1155,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
   codeLayer.append(tableTools);
   function positionTableTools() {
     const table = currentBlock(root)?.closest('table');
-    if (!table) { tableTools.hidden = true; return; }
+    if (!table || table.closest('.database-block')) { tableTools.hidden = true; return; }
     const bounds = codeLayer.getBoundingClientRect(), rect = table.getBoundingClientRect();
     tableTools.hidden = false;
     tableTools.style.transform = `translate(${rect.left - bounds.left}px, ${rect.top - bounds.top - tableTools.offsetHeight - 4}px)`;
