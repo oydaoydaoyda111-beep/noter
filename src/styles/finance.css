@@ -11,7 +11,7 @@
 .finance-actions .button-secondary { border-color: transparent; background: transparent; color: var(--text-secondary); font-size: 13px; }
 .finance-actions .button-secondary:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
 .finance-actions, .finance-entry, .finance-manage { display: flex; flex-wrap: wrap; gap: 8px; }
-.finance-summary { display: grid; grid-template-columns: minmax(368px, 2fr) 3fr; margin-bottom: 12px; border-radius: 14px; background: var(--surface); }
+.finance-summary { display: grid; grid-template-columns: minmax(368px, 2fr) 3fr; margin-bottom: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--card-line); }
 .finance-total { display: flex; flex-direction: column; gap: 6px; padding: 24px; }
 .finance-total > strong { font-size: 34px; line-height: 1.25; letter-spacing: -.5px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .finance-accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); align-content: center; gap: 4px; padding: 12px; border-left: 1px solid var(--border); }
@@ -59,7 +59,7 @@
 .finance-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .finance-row-note { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; white-space: pre-wrap; }
 .finance-amount, .finance-table th.finance-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.negative { color: var(--danger); } .positive { color: #a0cdb7; }
+.negative { color: var(--danger); } .positive { color: var(--positive); }
 .finance-row-actions { white-space: nowrap; }
 .finance-row-actions button { width: 28px; height: 28px; opacity: .5; }
 .finance-row-actions .icon { width: 16px; height: 16px; }
@@ -75,7 +75,7 @@
 .finance-status { font-size: 12px; color: var(--text-muted); }
 .finance-status.has-undo { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
 .finance-status.is-error, .finance-error { color: var(--danger); }
-.finance-budgets { margin: 0 0 20px; padding: 16px 20px; border-radius: 12px; background: var(--surface); }
+.finance-budgets { margin: 0 0 20px; padding: 16px 20px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--card-line); }
 .finance-budget-heading, .finance-budget-controls, .finance-budget-row, .finance-budget-actions, .finance-bulk-actions, .finance-bulk-toggle { display: flex; align-items: center; gap: 12px; }
 .finance-budget-heading { justify-content: space-between; flex-wrap: wrap; }
 .finance-due .finance-budget-heading { padding-bottom: 10px; }
@@ -93,7 +93,7 @@
 .finance-budget-actions .icon-button { width: 28px; height: 28px; }
 .finance-budget-actions .icon { width: 17px; height: 17px; }
 .finance-budget-empty { color: var(--text-muted); font-size: 12px; }
-.finance-reports { margin: 0 0 20px; padding: 16px 20px; border-radius: 12px; background: var(--surface); }
+.finance-reports { margin: 0 0 20px; padding: 16px 20px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--card-line); }
 /* One disclosure arrow for reports and categories instead of the browser's triangle. */
 .finance-report-summary, .finance-category-card summary { list-style: none; }
 .finance-report-summary::before, .finance-category-card summary::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 10px 2px 2px; border: solid var(--text-secondary); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--motion-fast) var(--ease); }
@@ -113,7 +113,7 @@
 .finance-trend-month { display: grid; gap: 4px; text-align: center; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
 .finance-trend-bars { display: flex; align-items: end; justify-content: center; gap: 6px; height: 90px; border-bottom: 1px solid var(--border-strong); }
 .finance-trend-bar { width: min(24px, 35%); border-radius: 3px 3px 0 0; }
-.finance-trend-bar.is-income { background: #a0cdb7; }
+.finance-trend-bar.is-income { background: var(--positive); }
 .finance-trend-bar.is-expenses { background: var(--danger); }
 .finance-trend-month small { font-variant-numeric: tabular-nums; font-size: 12px; }
 .finance-report-category-heading { margin: 18px 0 10px; }

@@ -4,7 +4,7 @@ export type Cell = string | number | boolean | null;
 export interface Column { id: string; name: string; type: ColumnType; options: string[]; optionColors?: Record<string, string>; }
 export interface Row { id: string; cells: Record<string, Cell>; }
 export type DatabaseView = 'table' | 'kanban' | 'calendar';
-export const optionPalette = { gray: '#91a2b4', yellow: '#d8bd80', blue: '#8bb9e0', green: '#92c7a5', purple: '#bea4df', pink: '#dfa4c4', red: '#e6a19f', orange: '#dca77f' } as const;
+export const optionPalette = { gray: 'var(--option-gray)', yellow: 'var(--option-yellow)', blue: 'var(--option-blue)', green: 'var(--option-green)', purple: 'var(--option-purple)', pink: 'var(--option-pink)', red: 'var(--option-red)', orange: 'var(--option-orange)' } as const;
 export type OptionColor = keyof typeof optionPalette;
 export interface SavedView {
   id: string;

@@ -10,6 +10,9 @@ export async function selectedFolder() { const path = await invoke<string | null
 export async function chooseFolder() { const path = await invoke<string | null>('choose_workspace_folder'); if (path) workspacePath = path; return path; }
 export function readLastSection() { return invoke<'notes' | 'finance'>('read_last_section'); }
 export function saveLastSection(section: 'notes' | 'finance') { return invoke<void>('save_last_section', { section }); }
+export type Theme = 'dark' | 'light' | 'system';
+export function readTheme() { return invoke<Theme>('read_theme'); }
+export function saveTheme(theme: Theme) { return invoke<void>('save_theme', { theme }); }
 export interface WorkspaceSnapshot { workspace: unknown; revision: string; path: string }
 export async function readWorkspaceSnapshot() { return invoke<WorkspaceSnapshot>('load_workspace'); }
 export function adoptWorkspaceSnapshot(loaded: WorkspaceSnapshot) { revision = loaded.revision; workspacePath = loaded.path; workspaceBase = JSON.parse(JSON.stringify(loaded.workspace)); }

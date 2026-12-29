@@ -64,6 +64,48 @@ fn save_last_section(app: tauri::AppHandle, section: String) -> Result<(), Strin
         &serde_json::to_vec(&json!({"lastSection": section})).unwrap(),
     )
 }
+/// The theme belongs to this device: the synced settings would lose it when the phone saves them.
+fn theme_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_config_dir()
+        .map_err(|_| "App settings are unavailable.")?
+        .join("theme.json"))
+}
+fn saved_theme(app: &tauri::AppHandle) -> String {
+    theme_file(app)
+        .ok()
+        .and_then(|path| fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|data| data["theme"].as_str().map(str::to_string))
+        .filter(|theme| matches!(theme.as_str(), "light" | "system"))
+        .unwrap_or_else(|| "dark".into())
+}
+/// The page follows the window through `prefers-color-scheme`, so this is the only switch.
+fn apply_theme(app: &tauri::AppHandle, theme: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_theme(match theme {
+            "light" => Some(tauri::Theme::Light),
+            "system" => None,
+            _ => Some(tauri::Theme::Dark),
+        });
+        let light = matches!(window.theme(), Ok(tauri::Theme::Light));
+        let color = if light { (0xed, 0xf0, 0xf3) } else { (0x15, 0x19, 0x1d) };
+        let _ = window.set_background_color(Some(color.into()));
+    }
+}
+#[tauri::command]
+fn read_theme(app: tauri::AppHandle) -> String {
+    saved_theme(&app)
+}
+#[tauri::command]
+fn save_theme(app: tauri::AppHandle, theme: String) -> Result<(), String> {
+    if !matches!(theme.as_str(), "dark" | "light" | "system") {
+        return Err("Invalid theme.".into());
+    }
+    apply_theme(&app, &theme);
+    vault::atomic_write(&theme_file(&app)?, &serde_json::to_vec(&json!({"theme": theme})).unwrap())
+}
 /// Open tabs, the active note and collapsed folders belong to this device, not the synced workspace.
 fn view_state_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app
@@ -398,6 +440,8 @@ pub fn run() {
             workspace_folder,
             read_last_section,
             save_last_section,
+            read_theme,
+            save_theme,
             read_view_state,
             save_view_state,
             choose_workspace_folder,
@@ -490,6 +534,10 @@ pub fn run() {
                 .build()?;
             let menus = leading.iter().chain([&file_menu, &edit_menu]).chain(trailing.iter());
             app.set_menu(menus.fold(MenuBuilder::new(app), |menu, item| menu.item(item)).build()?)?;
+            let theme = saved_theme(app.handle());
+            if theme != "dark" {
+                apply_theme(app.handle(), &theme);
+            }
             app.on_menu_event(|app, event| {
                 if event.id().as_ref() == "quit" {
                     if let Some(window) = app.get_webview_window("main") {

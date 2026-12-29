@@ -1,4 +1,4 @@
-import { workspacePath } from '../desktop/platform';
+import { workspacePath, readTheme, saveTheme, type Theme } from '../desktop/platform';
 import type { Store } from '../state/workspace';
 import { demoWorkspace, emptyWorkspace } from '../state/demo';
 import { el, button } from '../ui/dom';
@@ -98,6 +98,15 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   }
   segmentSetting('documentWidth', 'Reading width', 'A little more space, or a closer focus.', [[720, 'Narrow'], [790, 'Balanced'], [850, 'Wide']]);
   group('Interface');
+  const themes = el('div', 'segment-options'); themes.setAttribute('role', 'group');
+  const pressTheme = (theme: Theme) => themes.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.theme === theme)));
+  for (const [value, text] of [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']] as const) {
+    const option = button(text, 'segment-option'); option.textContent = text; option.dataset.theme = value; option.setAttribute('aria-pressed', 'false');
+    option.onclick = () => { pressTheme(value); void saveTheme(value).catch(() => { /* The window has already switched; only the next start would use the old theme. */ }); };
+    themes.append(option);
+  }
+  void readTheme().then(pressTheme);
+  row('Theme', 'Bright or dark, on this computer only.', themes);
   segmentSetting('density', 'Sidebar spacing', 'Give the sidebar a little more room.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]);
   segmentSetting('accentColor', 'Accent color', 'Highlights, buttons, and selection.', [['blue', 'Soft blue'], ['green', 'Sage green'], ['purple', 'Lavender']]);
   segmentSetting('motion', 'Animation', 'Set the pace of the interface.', [['full', 'Natural'], ['subtle', 'Subtle'], ['none', 'None']]);

@@ -5,15 +5,46 @@
   --surface: #1d2328;
   --surface-raised: #232a30;
   --surface-hover: rgba(199, 215, 231, .075);
+  --surface-faint: rgba(199, 215, 231, .03);
+  --well: #13191d;
+  --card-line: transparent;
   --border: rgba(200, 215, 228, .075);
   --border-strong: rgba(200, 215, 228, .13);
   --text-primary: #e5e9ed;
   --text-body: #bbc2ca;
   --text-secondary: #9aa7b3;
   --text-muted: #7e8d9a;
-  --accent: #adcbd8;
-  --accent-dim: rgba(147, 184, 205, .10);
+  --accent-blue: #adcbd8;
+  --accent-green: #b0d4ba;
+  --accent-purple: #c5b6e4;
+  --accent: var(--accent-blue);
+  --accent-dim: color-mix(in srgb, var(--accent) 11%, transparent);
+  --on-accent: #1b2933;
   --danger: #e6a19f;
+  --positive: #a0cdb7;
+  --warning: #dcc094;
+  --warning-surface: #3b3127;
+  --backdrop: #080b0ea6;
+  --shadow-color: #000;
+  --selection: rgba(142, 184, 210, .25);
+  --scrollbar: rgba(166, 183, 199, .22);
+  --scrollbar-hover: rgba(166, 183, 199, .38);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa7b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --option-gray: #91a2b4;
+  --option-yellow: #d8bd80;
+  --option-blue: #8bb9e0;
+  --option-green: #92c7a5;
+  --option-purple: #bea4df;
+  --option-pink: #dfa4c4;
+  --option-red: #e6a19f;
+  --option-orange: #dca77f;
+  --code-comment: #8a9ca8;
+  --code-keyword: #c4b3e5;
+  --code-string: #adcaa6;
+  --code-number: #d9bb95;
+  --code-title: #a7cde2;
+  --code-type: #dbcda5;
+  --code-tag: #d8a9ae;
   --radius: 8px;
   --shadow: 0 16px 60px rgba(0, 0, 0, .35);
   --glass-highlight: rgba(224, 239, 250, .055);
@@ -37,9 +68,62 @@
   font-synthesis: none;
 }
 
+/* The native window sets this preference: dark, light, or whatever the system uses. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --background: #edf0f3;
+    --editor-background: #fafbfc;
+    --surface: #fff;
+    --surface-raised: #fff;
+    --surface-hover: rgba(38, 64, 84, .07);
+    --surface-faint: rgba(38, 64, 84, .03);
+    --well: #f6f8f9;
+    --card-line: var(--border);
+    --border: rgba(38, 64, 84, .11);
+    --border-strong: rgba(38, 64, 84, .19);
+    --text-primary: #1c252d;
+    --text-body: #37434d;
+    --text-secondary: #4d5b67;
+    --text-muted: #5d6a75;
+    --accent-blue: #2b6480;
+    --accent-green: #2f6a45;
+    --accent-purple: #6248a3;
+    --on-accent: #fff;
+    --danger: #ad3632;
+    --positive: #27704b;
+    --warning: #7d5a17;
+    --warning-surface: #fbf1dc;
+    --backdrop: #1f2b3459;
+    --shadow-color: rgba(31, 49, 63, .4);
+    --shadow: 0 16px 60px rgba(31, 49, 63, .16);
+    --glass-highlight: transparent;
+    --glass-border: rgba(38, 64, 84, .17);
+    --selection: rgba(67, 132, 165, .25);
+    --scrollbar: rgba(51, 72, 88, .28);
+    --scrollbar-hover: rgba(51, 72, 88, .45);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234d5b67' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --option-gray: #52606d;
+    --option-yellow: #7a5b0f;
+    --option-blue: #24608f;
+    --option-green: #2a6b44;
+    --option-purple: #6a459c;
+    --option-pink: #97366d;
+    --option-red: #ad3632;
+    --option-orange: #8f4d18;
+    --code-comment: #5d6a75;
+    --code-keyword: #6a459c;
+    --code-string: #3a6a2f;
+    --code-number: #8a5312;
+    --code-title: #24608f;
+    --code-type: #75590f;
+    --code-tag: #a03543;
+  }
+}
+
 :root[data-density='compact'] { --row-height: 30px; }
-:root[data-accent='green'] { --accent: #b0d4ba; --accent-dim: rgba(156, 205, 169, .12); }
-:root[data-accent='purple'] { --accent: #c5b6e4; --accent-dim: rgba(183, 155, 225, .12); }
+:root[data-accent='green'] { --accent: var(--accent-green); }
+:root[data-accent='purple'] { --accent: var(--accent-purple); }
 :root[data-note-stats='false'] #document-stats { visibility: hidden; }
 :root[data-motion='subtle'] { --motion-fast: 100ms; --motion-normal: 140ms; }
 :root[data-motion='none'] { --motion-fast: 0ms; --motion-normal: 0ms; }
@@ -59,19 +143,19 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 :where(input[type='checkbox']) { appearance: none; display: inline-grid; place-content: center; margin: 0; vertical-align: middle; border: 1.5px solid var(--text-muted); border-radius: 4px; background: transparent; cursor: pointer; transition: background var(--motion-fast), border-color var(--motion-fast); }
 :where(input[type='checkbox']):hover:not(:disabled) { border-color: var(--accent); }
 :where(input[type='checkbox']):checked, :where(input[type='checkbox']):indeterminate { background: var(--accent); border-color: var(--accent); }
-:where(input[type='checkbox']):checked::before { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid #1b2933; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-:where(input[type='checkbox']):indeterminate::before { content: ''; width: 8px; height: 2px; background: #1b2933; }
+:where(input[type='checkbox']):checked::before { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:where(input[type='checkbox']):indeterminate::before { content: ''; width: 8px; height: 2px; background: var(--on-accent); }
 :where(input[type='checkbox']):disabled { cursor: default; opacity: .4; }
 progress { appearance: none; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--border-strong); color: var(--accent); vertical-align: middle; }
 progress::-webkit-progress-bar { background: transparent; }
 progress::-webkit-progress-value { background: currentColor; border-radius: 3px; }
 [hidden] { display: none !important; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-::selection { background: rgba(142, 184, 210, .25); color: #eef4f8; }
+::selection { background: var(--selection); color: var(--text-primary); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: rgba(166, 183, 199, .22) padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: rgba(166, 183, 199, .38); }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: var(--scrollbar) padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-hover); }
 ::-webkit-scrollbar-corner { background: transparent; }
 
 /* Windows Contrast themes drop backgrounds and shadows, which carry every selected and focus state here. */
