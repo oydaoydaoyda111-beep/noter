@@ -22,11 +22,17 @@ export function categoryCatalog(finance: Finance): FinanceCategory[] {
   }
   for (const row of finance.transactions) add(row.category, row.subcategory);
   for (const budget of finance.budgets ?? []) add(budget.category);
+  for (const rule of finance.recurring ?? []) add(rule.category, rule.subcategory);
   add(transferCategory);
   return [...result].map(([name, subcategories]) => ({ name, subcategories: [...subcategories].sort() })).sort((a, b) => a.name.localeCompare(b.name));
 }
 function withCatalog(finance: Finance, categoryDefinitions: FinanceCategory[]): Finance {
   return { ...finance, categoryDefinitions, categories: categoryDefinitions.map(category => category.name) };
+}
+type Categorized = { category: string; subcategory: string };
+function changeEntries(next: Finance, finance: Finance, change: <T extends Categorized>(entry: T) => T) {
+  next.transactions = finance.transactions.map(change);
+  if (finance.recurring) next.recurring = finance.recurring.map(change);
 }
 export function registerCategory(finance: Finance, name: string, subcategory = ''): Finance {
   if (!name) return finance;
@@ -62,7 +68,7 @@ export function renameCategory(finance: Finance, previous: string, rawName: stri
     category.name = name;
   }
   const next = withCatalog(finance, catalog);
-  next.transactions = finance.transactions.map(row => row.category !== previous ? row : subcategory === undefined ? { ...row, category: name } : row.subcategory === subcategory ? { ...row, subcategory: name } : row);
+  changeEntries(next, finance, row => row.category !== previous ? row : subcategory === undefined ? { ...row, category: name } : row.subcategory === subcategory ? { ...row, subcategory: name } : row);
   if (subcategory === undefined && finance.defaults?.category === previous) next.defaults = { ...finance.defaults, category: name };
   if (subcategory === undefined && finance.budgets) next.budgets = finance.budgets.map(budget => budget.category === previous ? { ...budget, category: name } : budget);
   return next;
@@ -72,7 +78,7 @@ export function mergeCategories(finance: Finance, source: string, target: string
   if (!from || !to || source === target || isTransferCategory(source) || isTransferCategory(target)) throw new Error('Choose two different editable categories.');
   to.subcategories = [...new Set([...to.subcategories, ...from.subcategories])];
   const next = withCatalog(finance, catalog.filter(item => item.name !== source));
-  next.transactions = finance.transactions.map(row => row.category === source ? { ...row, category: target } : row);
+  changeEntries(next, finance, row => row.category === source ? { ...row, category: target } : row);
   if (finance.defaults?.category === source) next.defaults = { ...finance.defaults, category: target };
   if (finance.budgets) {
     const budgets = new Map<string, Budget>();
@@ -90,7 +96,7 @@ export function deleteCategory(finance: Finance, name: string, subcategory?: str
   if (isTransferCategory(name)) throw new Error('This category is reserved for transfers.');
   const catalog = categoryCatalog(finance);
   const next = withCatalog(finance, subcategory === undefined ? catalog.filter(item => item.name !== name) : catalog.map(item => item.name === name ? { ...item, subcategories: item.subcategories.filter(value => value !== subcategory) } : item));
-  next.transactions = finance.transactions.map(row => row.category !== name ? row : subcategory === undefined ? { ...row, category: '', subcategory: '' } : row.subcategory === subcategory ? { ...row, subcategory: '' } : row);
+  changeEntries(next, finance, row => row.category !== name ? row : subcategory === undefined ? { ...row, category: '', subcategory: '' } : row.subcategory === subcategory ? { ...row, subcategory: '' } : row);
   if (subcategory === undefined && finance.defaults?.category === name) next.defaults = { ...finance.defaults, category: '' };
   if (subcategory === undefined && finance.budgets) next.budgets = finance.budgets.filter(budget => budget.category !== name);
   return next;

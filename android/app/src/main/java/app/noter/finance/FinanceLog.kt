@@ -9,7 +9,7 @@ import org.json.JSONObject
 // the current data, with the latest change winning for each transaction or setting.
 // The desktop client implements the same format in src/finance/log.ts; keep both in step.
 
-private val META_KEYS = listOf("accounts", "categories", "categoryDefinitions", "defaults", "sourceName", "templateSha256", "budgets")
+private val META_KEYS = listOf("accounts", "categories", "categoryDefinitions", "defaults", "sourceName", "templateSha256", "budgets", "recurring")
 
 class LogFile(val name: String, val text: String)
 
@@ -33,7 +33,7 @@ private fun sameJson(left: Any?, right: Any?): Boolean = when {
 }
 
 private fun validMeta(key: String, value: Any?) {
-    if (value == JSONObject.NULL && key in listOf("defaults", "categoryDefinitions", "budgets")) return
+    if (value == JSONObject.NULL && key in listOf("defaults", "categoryDefinitions", "budgets", "recurring")) return
     when (key) {
         "accounts" -> {
             val names = HashSet<String>()
@@ -43,6 +43,7 @@ private fun validMeta(key: String, value: Any?) {
         "categoryDefinitions" -> definitionsFromJson(value)
         "defaults" -> defaultsFromJson(value)
         "budgets" -> validateFinance(Finance(listOf(Account("validation", "")), emptyList(), emptyList(), "", ByteArray(0), budgets = budgetsFromJson(value)))
+        "recurring" -> validateRecurring(recurringFromJson(value))
         "sourceName", "templateSha256" -> if (value !is String) logInvalid()
         else -> logInvalid()
     }
@@ -143,6 +144,7 @@ fun replayFinance(batches: List<Batch>): FinanceState? {
         defaults = present("defaults")?.let(::defaultsFromJson),
         categoryDefinitions = present("categoryDefinitions")?.let(::definitionsFromJson),
         budgets = present("budgets")?.let(::budgetsFromJson),
+        recurring = present("recurring")?.let(::recurringFromJson),
     )
     return FinanceState(finance, present("templateSha256") as? String ?: "")
 }
@@ -154,6 +156,7 @@ private fun metaValue(finance: Finance, key: String, templateSha256: String): An
     "defaults" -> finance.defaults
     "sourceName" -> finance.sourceName
     "budgets" -> finance.budgets
+    "recurring" -> finance.recurring
     else -> templateSha256
 }
 
@@ -164,6 +167,7 @@ private fun metaJson(value: Any?, key: String): Any = when (key) {
     "categoryDefinitions" -> (value as List<FinanceCategory>?)?.let(::definitionsToJson) ?: JSONObject.NULL
     "defaults" -> (value as Defaults?)?.let(::defaultsToJson) ?: JSONObject.NULL
     "budgets" -> (value as List<Budget>?)?.let(::budgetsToJson) ?: JSONObject.NULL
+    "recurring" -> (value as List<Recurring>?)?.let(::recurringToJson) ?: JSONObject.NULL
     else -> value as String
 }
 
@@ -173,6 +177,7 @@ fun diffFinance(base: FinanceState?, next: Finance, templateSha256: String): Lis
     if (base == null) ops += JSONObject().put("k", "reset")
     for (key in META_KEYS) {
         if (key == "budgets" && base?.finance?.budgets == null && next.budgets == null) continue
+        if (key == "recurring" && base?.finance?.recurring == null && next.recurring == null) continue
         val value = metaValue(next, key, templateSha256)
         if (base == null || metaValue(base.finance, key, base.templateSha256) != value) {
             ops += JSONObject().put("k", "meta").put("key", key).put("value", metaJson(value, key))
@@ -225,7 +230,7 @@ fun compactLog(files: List<LogFile>, parsed: ParsedLogs, device: String, minimum
     val same = before != null && after != null && before.templateSha256 == after.templateSha256 && before.finance.sourceName == after.finance.sourceName &&
         before.finance.accounts == after.finance.accounts && before.finance.transactions == after.finance.transactions &&
         before.finance.categories == after.finance.categories && before.finance.categoryDefinitions == after.finance.categoryDefinitions &&
-        before.finance.defaults == after.finance.defaults && before.finance.budgets == after.finance.budgets
+        before.finance.defaults == after.finance.defaults && before.finance.budgets == after.finance.budgets && before.finance.recurring == after.finance.recurring
     return if (same) text to next else null
 }
 

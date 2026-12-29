@@ -12,6 +12,9 @@ import { manageCategories } from './category-manager';
 import { createCategorySelectors } from './category-selectors';
 import { createBudgetView } from './budget-view';
 import { showPlannedExpenses } from './planned-view';
+import { showBalanceUpdate } from './balance-view';
+import { addDue, dueEntries, nextDate, repeats, saveRecurring, skipDue, type Recurring, type Repeat } from './recurring';
+import { recurringAccounts, recurringTitle, showRecurring } from './recurring-view';
 import { createReportView } from './report-view';
 import { monthRange } from './reports';
 import { editTransactions } from './bulk-editor';
@@ -91,6 +94,10 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       }
       busy = true; render(); message('Reading workbook…');
       const next = await importWorkbook(file.bytes, file.name);
+      // Workbooks do not hold recurring entries; keep those that still fit the imported accounts.
+      const names = new Set(next.accounts.map(account => account.name));
+      const recurring = finance?.recurring?.filter(rule => names.has(rule.account) && (!rule.to || names.has(rule.to)));
+      if (recurring) next.recurring = recurring;
       await persistFinance(next); finance = next; page = 0;
       selected.clear(); deleted = [];
       query = accountFilter = categoryFilter = from = until = '';
@@ -107,17 +114,17 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
     finally { busy = false; render(); }
   }
-  function transactionDialog(kind: 'expense' | 'income' | 'transfer', existing?: Transaction, duplicate = false) {
+  function transactionDialog(kind: 'expense' | 'income' | 'transfer', existing?: Transaction, duplicate = false, rule?: Recurring, onClose?: () => void) {
     if (!finance || busy) return;
     const source = finance;
     if (kind === 'transfer' && !existing && source.accounts.filter(item => !item.archived).length < 2) { message('Add or restore a second account to record a transfer.', true); return; }
     const linked = existing?.transferId ? source.transactions.find(row => row.transferId === existing.transferId && row.cents < 0) : undefined;
     const original = linked ?? existing;
-    const destination = original?.transferId ? source.transactions.find(row => row.transferId === original.transferId && row.cents > 0)?.account : '';
+    const destination = rule ? rule.to : original?.transferId ? source.transactions.find(row => row.transferId === original.transferId && row.cents > 0)?.account : '';
     if (original?.transferId) kind = 'transfer';
     const dialog = el('dialog', 'dialog finance-dialog');
     const form = el('form');
-    const title = el('h2', '', `${original && !duplicate ? 'Edit' : 'New'} ${kind}`); title.id = 'finance-dialog-title'; dialog.setAttribute('aria-labelledby', title.id);
+    const title = el('h2', '', `${original && !duplicate ? 'Edit' : 'New'} ${rule ? 'recurring ' : ''}${kind}`); title.id = 'finance-dialog-title'; dialog.setAttribute('aria-labelledby', title.id);
     const header = el('div', 'dialog-header'); const close = button('Close'); close.append(icon('close')); close.onclick = () => dialog.close(); header.append(title, close); form.append(header);
     const grid = el('div', 'finance-form-grid'); form.append(grid);
     function field(name: string, labelText: string, input: HTMLInputElement | HTMLSelectElement, required = true) {
@@ -129,7 +136,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     function select(name: string, label: string, values: string[], value: string) {
       const input = el('select'); for (const option of values) { const item = el('option', '', option); item.value = option; input.append(item); } input.value = values.includes(value) ? value : values[0]; return field(name, label, input) as HTMLSelectElement;
     }
-    const date = text('date', 'Date', duplicate ? today() : original?.date ?? today(), 'date');
+    const date = text('date', rule ? 'Next date' : 'Date', duplicate ? today() : original?.date ?? today(), 'date');
     const amount = text('amount', 'Amount', original ? (Math.abs(original.cents) / 100).toFixed(2) : '', 'text'); amount.inputMode = 'decimal'; amount.placeholder = '0.00';
     const preferences = getSettings();
     const available = source.accounts.filter(item => !item.archived || item.name === original?.account || item.name === destination);
@@ -148,9 +155,21 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const payee = text('payee', 'Payee / payer', original?.payee ?? '', 'text', false);
     suggestions(payee, 'payees', source.transactions.map(row => row.payee));
     const note = text('note', 'Note', original?.note ?? '', 'text', false);
+    const every = field('repeats', 'Repeats', el('select')) as HTMLSelectElement; every.required = false; every.parentElement!.classList.add('is-wide');
+    for (const [value, label] of [...(rule ? [] : [['', 'Does not repeat']]), ...Object.entries(repeats)]) { const option = el('option', '', label); option.value = value; every.append(option); }
+    every.value = rule?.every ?? '';
+    // An entry added from a recurring one already repeats.
+    every.parentElement!.hidden = !rule && !duplicate && !!original?.id.startsWith('recurring-');
+    const schedule = el('p', 'finance-local'); schedule.setAttribute('role', 'status'); form.append(schedule);
+    /** A new entry dated later waits until it is due instead of being added now. */
+    const waits = () => !!every.value && !(original && !duplicate) && date.value > today();
+    const following = () => nextDate({ start: date.value, every: every.value as Repeat }, date.value > today() ? date.value : today());
+    const show = (value: string) => formatFinanceDate(value, preferences.financeDateFormat);
     const preview = el('div', 'finance-balance-preview'); preview.setAttribute('role', 'status'); preview.setAttribute('aria-live', 'polite'); preview.setAttribute('aria-atomic', 'true'); form.append(preview);
     const draftId = original && !duplicate ? original.id : crypto.randomUUID();
     function updatePreview() {
+      schedule.textContent = rule || !every.value || !date.value ? '' : waits() ? `Nothing is added now. Noter reminds you on ${show(date.value)}.` : `Saved now. Noter reminds you again on ${show(following())}.`;
+      preview.hidden = !!rule || waits(); if (preview.hidden) return;
       preview.replaceChildren(el('span', 'finance-account-label', 'Balance after saving'));
       try {
         const cents = money(amount.value); if (cents <= 0) throw new Error('Enter a positive amount to see the balance.');
@@ -162,11 +181,11 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         preview.append(el('small', 'finance-local', 'Projected current balance, including all account transactions.'));
       } catch (error) { preview.append(el('span', 'finance-local', !amount.value.trim() ? 'Enter an amount to see the balance.' : error instanceof Error ? error.message : 'Check the transaction details.')); }
     }
-    amount.addEventListener('input', updatePreview); date.addEventListener('input', updatePreview); account.addEventListener('change', updatePreview); to?.addEventListener('change', updatePreview); updatePreview();
+    every.addEventListener('change', updatePreview); amount.addEventListener('input', updatePreview); date.addEventListener('input', updatePreview); account.addEventListener('change', updatePreview); to?.addEventListener('change', updatePreview); updatePreview();
     const error = el('p', 'finance-error'); error.setAttribute('role', 'alert'); form.append(error);
-    if (kind === 'transfer') form.append(el('p', 'dialog-description', 'Both account entries are saved together. Editing or deleting this transfer updates both entries.'));
+    if (kind === 'transfer' && !rule) form.append(el('p', 'dialog-description', 'Both account entries are saved together. Editing or deleting this transfer updates both entries.'));
     const actions = el('div', 'dialog-actions');
-    const submit = el('button', 'button-primary', 'Save transaction'); submit.type = 'submit'; actions.append(action('Cancel', () => dialog.close()), submit); form.append(actions);
+    const submit = el('button', 'button-primary', rule ? 'Save recurring entry' : 'Save transaction'); submit.type = 'submit'; actions.append(action('Cancel', () => dialog.close()), submit); form.append(actions);
     form.onsubmit = async event => {
       event.preventDefault();
       try {
@@ -174,15 +193,46 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         const selected = selectors.value();
         if (!selected.category && selected.subcategory) throw new Error('Choose a category before adding a subcategory.');
         const row: Transaction = { id: original && !duplicate ? original.id : crypto.randomUUID(), date: date.value, cents: kind === 'income' ? cents : -cents, account: account.value, category: selected.category, subcategory: selected.subcategory, payee: payee.value.trim(), note: note.value.trim() };
-        const next = registerCategory(saveTransaction(source, row, to?.value), row.category, row.subcategory);
-        next.defaults = preferences.financeRememberEntries ? { account: row.account, category: kind === 'transfer' ? source.defaults?.category ?? '' : row.category } : undefined;
+        let next = rule || waits() ? { ...source } : saveTransaction(source, row, to?.value);
+        if (every.value) {
+          const { id: _, date: day, cents: signed, ...details } = row, repeat = every.value as Repeat;
+          const start = rule && rule.next === day && rule.every === repeat ? rule.start : day;
+          next = saveRecurring(next, { ...details, id: rule?.id ?? crypto.randomUUID(), kind, cents: Math.abs(signed), to: to?.value ?? '', every: repeat, start, next: rule || waits() ? day : following() });
+        }
+        next = registerCategory(next, row.category, row.subcategory);
+        if (!rule) next.defaults = preferences.financeRememberEntries ? { account: row.account, category: kind === 'transfer' ? source.defaults?.category ?? '' : row.category } : undefined;
         submit.disabled = true;
         if (await commit(next)) dialog.close();
         else error.textContent = 'Could not save. Keep this dialog open and try again.';
       } catch (problem) { error.textContent = problem instanceof Error ? problem.message : 'Could not save transaction.'; }
       finally { submit.disabled = false; }
     };
-    dialog.append(form); document.body.append(dialog); dialog.addEventListener('close', () => dialog.remove(), { once: true }); dialog.showModal(); amount.focus();
+    dialog.append(form); document.body.append(dialog); dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, { once: true }); dialog.showModal(); amount.focus();
+  }
+  function editRecurring(rule: Recurring, done: () => void) {
+    transactionDialog(rule.kind, { id: rule.id, date: rule.next, cents: rule.kind === 'income' ? rule.cents : -rule.cents, account: rule.account, category: rule.category, subcategory: rule.subcategory, payee: rule.payee, note: rule.note }, false, rule, done);
+  }
+  function dueSection() {
+    const due = dueEntries(finance!, today());
+    if (!due.length) return;
+    const section = el('section', 'finance-budgets finance-due'); section.setAttribute('aria-label', 'Due entries');
+    const heading = el('div', 'finance-budget-heading'), total = due.reduce((sum, item) => sum + item.dates.length, 0);
+    const save = async (change: () => Finance, done: string) => {
+      try { if (!await commit(change())) return; message(done); (root.querySelector<HTMLElement>('.finance-due button') ?? root.querySelector<HTMLElement>('.finance-entry button'))?.focus({ preventScroll: true }); }
+      catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+    };
+    heading.append(el('h2', '', 'Due now'));
+    if (total > 1) heading.append(action(`Add all ${total}`, () => void save(() => addDue(finance!, due), `Added ${entries(total)}`)));
+    section.append(heading);
+    for (const { rule, dates } of due) {
+      const row = el('div', 'finance-budget-row'), info = el('div', 'finance-budget-info'), title = recurringTitle(rule), day = formatFinanceDate(dates[0], getSettings().financeDateFormat);
+      info.append(el('strong', '', title), el('span', 'finance-local', `${day}${dates.length > 1 ? ` · ${dates.length} due` : ''} · ${recurringAccounts(rule)}`));
+      const add = action('Add', () => void save(() => addDue(finance!, [{ rule, dates: [dates[0]] }]), `Added ${title}`)), skip = action('Skip', () => void save(() => skipDue(finance!, { rule, dates }), `Skipped ${title} on ${day}`));
+      add.setAttribute('aria-label', `Add ${title} on ${day}`); skip.setAttribute('aria-label', `Skip ${title} on ${day}`);
+      const tools = el('div', 'finance-budget-actions'); tools.append(add, skip);
+      row.append(info, el('strong', rule.kind === 'income' ? 'positive' : rule.kind === 'expense' ? 'negative' : '', format(rule.kind === 'expense' ? -rule.cents : rule.cents)), tools); section.append(row);
+    }
+    body.append(section);
   }
   async function remove(row: Transaction) {
     const confirmed = await askDialog({ title: row.transferId ? 'Delete this transfer?' : 'Delete this transaction?', description: row.transferId ? 'Both account entries will be deleted and balances recalculated.' : 'The account balance will be recalculated.', submit: 'Delete', danger: true });
@@ -215,6 +265,9 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     for (const account of finance.accounts) summary.append(card(`${account.name}${account.archived ? ' · Archived' : ''}`, balance.get(account.name) ?? 0, getSettings().financeShowAccountNotes ? account.note : undefined)); body.append(summary);
     const entry = el('div', 'finance-entry'); entry.append(action('− Expense', () => transactionDialog('expense'), true), action('+ Income', () => transactionDialog('income')), action('⇄ Transfer', () => transactionDialog('transfer')), action('Manage accounts', () => manageAccounts(() => finance!, commit, format, () => getSettings().financeDefaultAccount, setDefaultAccount)), action('Manage categories', () => manageCategories(() => finance!, commit))); body.append(entry);
     entry.append(action('Planned expenses', () => showPlannedExpenses(() => finance!, format, () => root.querySelector<HTMLButtonElement>('[aria-label="Planned expenses"]')?.focus())));
+    entry.append(action('Recurring', () => showRecurring(() => finance!, commit, format, date => formatFinanceDate(date, getSettings().financeDateFormat), editRecurring, () => root.querySelector<HTMLButtonElement>('[aria-label="Recurring"]')?.focus())),
+      action('Update balances', () => showBalanceUpdate(finance!, today(), commit, format, () => root.querySelector<HTMLButtonElement>('[aria-label="Update balances"]')?.focus())));
+    dueSection();
     reports.refresh(busy); body.append(reports.root); budgets.refresh(busy); body.append(budgets.root);
     const filters = el('div', 'finance-filters');
     const history = el('div', 'finance-history');

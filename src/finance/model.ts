@@ -1,4 +1,5 @@
 import { validateBudgets } from './budgets.ts';
+import { validateRecurring, type Recurring } from './recurring.ts';
 
 export interface Transaction {
   id: string; date: string; cents: number; account: string; category: string;
@@ -11,6 +12,7 @@ export interface Finance {
   defaults?: { account: string; category: string };
   categoryDefinitions?: { name: string; subcategories: string[] }[];
   budgets?: Budget[];
+  recurring?: Recurring[];
 }
 export function money(value: string): number {
   if (!/^-?\d+(?:[.,]\d{1,2})?$/.test(value.trim())) throw new Error('Enter an amount with at most two decimal places.');
@@ -39,8 +41,10 @@ export function saveTransaction(finance: Finance, row: Transaction, destination?
   if (destination) {
     if (destination === row.account || !finance.accounts.some(account => account.name === destination)) throw new Error('Choose a different destination account.');
     const transferId = group ?? crypto.randomUUID();
+    // Keep the other entry's ID, so edits of one transfer on two devices stay one transfer.
+    const partner = group ? finance.transactions.find(item => item.transferId === group && item.id !== row.id) : undefined;
     next.transferId = transferId; next.cents = -Math.abs(row.cents); next.category = 'Transfer to other account';
-    remaining.push(next, { ...next, id: crypto.randomUUID(), account: destination, cents: -next.cents });
+    remaining.push(next, { ...next, id: partner?.id ?? crypto.randomUUID(), account: destination, cents: -next.cents });
   } else remaining.push(next);
   return { ...finance, transactions: remaining };
 }
@@ -67,6 +71,7 @@ export function validateFinanceFile(value: unknown): Finance {
   if (data.defaults && (typeof data.defaults.account !== 'string' || typeof data.defaults.category !== 'string')) invalid();
   if (data.categoryDefinitions !== undefined && (!Array.isArray(data.categoryDefinitions) || !data.categoryDefinitions.every(item => item && typeof item.name === 'string' && Array.isArray(item.subcategories) && item.subcategories.every(name => typeof name === 'string')))) invalid();
   if (data.budgets !== undefined) validateBudgets(data.budgets);
+  if (data.recurring !== undefined) validateRecurring(data.recurring);
   for (const row of data.transactions) if (row.transferId) {
     const pair = data.transactions.filter(item => item.transferId === row.transferId);
     if (pair.length !== 2 || pair[0].cents !== -pair[1].cents || pair[0].account === pair[1].account || pair[0].date !== pair[1].date) invalid();

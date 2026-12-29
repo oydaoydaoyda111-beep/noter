@@ -6,7 +6,7 @@ import { validateFinanceFile, type Finance, type Transaction } from './model.ts'
 // the current data, with the latest change winning for each transaction or setting.
 // The Android client implements the same format in FinanceLog.kt; keep both in step.
 
-export const metaKeys = ['accounts', 'categories', 'categoryDefinitions', 'defaults', 'sourceName', 'templateSha256', 'budgets'] as const;
+export const metaKeys = ['accounts', 'categories', 'categoryDefinitions', 'defaults', 'sourceName', 'templateSha256', 'budgets', 'recurring'] as const;
 type MetaKey = typeof metaKeys[number];
 export type FinanceOp = { k: 'reset' } | { k: 'tx'; id: string; tx: Transaction | null } | { k: 'meta'; key: MetaKey; value: unknown };
 export interface FinanceBatch { v: 1; ts: number; dev: string; seq: number; ops: FinanceOp[] }
@@ -30,7 +30,7 @@ function sameJson(left: unknown, right: unknown): boolean {
 
 function validMeta(key: MetaKey, value: unknown) {
   if (key === 'sourceName' || key === 'templateSha256') { if (!isString(value)) invalid(); return; }
-  if ((key === 'defaults' || key === 'categoryDefinitions' || key === 'budgets') && value === null) return;
+  if ((key === 'defaults' || key === 'categoryDefinitions' || key === 'budgets' || key === 'recurring') && value === null) return;
   // Reuse the file validator, supplying only this metadata field. This also validates
   // superseded operations rather than letting a later write hide malformed data.
   const test: Finance = { version: 1, accounts: [{ name: 'validation', note: '' }], transactions: [], categories: [], sourceName: '', template: new Uint8Array() };
@@ -54,6 +54,7 @@ function metaValue(data: FinanceData, key: MetaKey, templateSha256: string): unk
     case 'sourceName': return data.sourceName;
     case 'templateSha256': return templateSha256;
     case 'budgets': return data.budgets ?? null;
+    case 'recurring': return data.recurring ?? null;
   }
 }
 
@@ -62,7 +63,7 @@ export function diffFinance(base: { data: FinanceData; templateSha256: string } 
   const ops: FinanceOp[] = [];
   if (!base) ops.push({ k: 'reset' });
   for (const key of metaKeys) {
-    if (key === 'budgets' && !base?.data.budgets && !next.budgets) continue;
+    if ((key === 'budgets' || key === 'recurring') && !base?.data[key] && !next[key]) continue;
     const value = metaValue(next, key, templateSha256);
     if (!base || JSON.stringify(metaValue(base.data, key, base.templateSha256)) !== JSON.stringify(value)) ops.push({ k: 'meta', key, value });
   }
@@ -153,6 +154,7 @@ export function replayFinance(batches: FinanceBatch[]): { data: FinanceData; tem
   if (meta.defaults) data.defaults = meta.defaults as Finance['defaults'];
   if (meta.categoryDefinitions) data.categoryDefinitions = meta.categoryDefinitions as Finance['categoryDefinitions'];
   if (meta.budgets !== undefined && meta.budgets !== null) data.budgets = meta.budgets as Finance['budgets'];
+  if (meta.recurring !== undefined && meta.recurring !== null) data.recurring = meta.recurring as Finance['recurring'];
   return { data, templateSha256: isString(meta.templateSha256) ? meta.templateSha256 : '' };
 }
 

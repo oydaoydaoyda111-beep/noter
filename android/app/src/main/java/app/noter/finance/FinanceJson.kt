@@ -75,6 +75,18 @@ internal fun budgetsFromJson(value: Any?): List<Budget> =
 internal fun budgetsToJson(budgets: List<Budget>): JSONArray =
     JSONArray(budgets.map { JSONObject().put("month", it.month).put("category", it.category).put("cents", it.cents) })
 
+internal fun recurringFromJson(value: Any?): List<Recurring> = value.objects().map {
+    Recurring(
+        it.string("id"), it.string("kind"), it.integer("cents"), it.string("account"), it.string("to"), it.string("category"), it.string("subcategory"),
+        it.string("payee"), it.string("note"), it.string("every"), it.string("start"), it.string("next"),
+    )
+}
+
+internal fun recurringToJson(rules: List<Recurring>): JSONArray = JSONArray(rules.map {
+    JSONObject().put("account", it.account).put("category", it.category).put("subcategory", it.subcategory).put("payee", it.payee).put("note", it.note)
+        .put("id", it.id).put("kind", it.kind).put("cents", it.cents).put("to", it.to).put("every", it.every).put("start", it.start).put("next", it.next)
+})
+
 /** The same checks as the desktop app's validateFinanceFile; never silently drops financial entries. */
 fun validateFinance(finance: Finance): Finance {
     if (finance.accounts.isEmpty()) invalid()
@@ -91,6 +103,7 @@ fun validateFinance(finance: Finance): Finance {
     for (budget in finance.budgets.orEmpty()) {
         if (!Regex("^\\d{4}-(0[1-9]|1[0-2])$").matches(budget.month) || budget.category.isBlank() || budget.category.length > 120 || isTransferCategory(budget.category) || budget.cents !in 1..MAX_SAFE || !budgetIds.add(budget.month to budget.category)) invalid()
     }
+    validateRecurring(finance.recurring.orEmpty())
     return finance
 }
 

@@ -275,6 +275,8 @@ private fun WorkspaceScreen(vm: WorkspaceViewModel, financeVm: FinanceViewModel,
                                     DropdownMenuItem(text = { Text("Budgets") }, onClick = { financeMenu = false; financeManager = FinanceManager.Budgets })
                                     DropdownMenuItem(text = { Text("Monthly reports") }, onClick = { financeMenu = false; financeManager = FinanceManager.Reports })
                                     DropdownMenuItem(text = { Text("Planned expenses") }, onClick = { financeMenu = false; financeManager = FinanceManager.Planned })
+                                    DropdownMenuItem(text = { Text("Recurring entries") }, onClick = { financeMenu = false; financeManager = FinanceManager.Recurring })
+                                    DropdownMenuItem(text = { Text("Update balances") }, onClick = { financeMenu = false; financeManager = FinanceManager.Balances })
                                     DropdownMenuItem(text = { Text("Export Excel backup") }, enabled = financeVm.finance != null && !financeVm.loadError, onClick = {
                                         financeMenu = false
                                         scope.launch {

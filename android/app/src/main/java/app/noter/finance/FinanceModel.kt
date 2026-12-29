@@ -41,6 +41,7 @@ class Finance(
     val defaults: Defaults? = null,
     val categoryDefinitions: List<FinanceCategory>? = null,
     val budgets: List<Budget>? = null,
+    val recurring: List<Recurring>? = null,
 ) {
     fun copy(
         accounts: List<Account> = this.accounts,
@@ -50,7 +51,8 @@ class Finance(
         categoryDefinitions: List<FinanceCategory>? = this.categoryDefinitions,
         budgets: List<Budget>? = this.budgets,
         template: ByteArray = this.template,
-    ) = Finance(accounts, transactions, categories, sourceName, template, defaults, categoryDefinitions, budgets)
+        recurring: List<Recurring>? = this.recurring,
+    ) = Finance(accounts, transactions, categories, sourceName, template, defaults, categoryDefinitions, budgets, recurring)
 }
 
 fun newId(): String = UUID.randomUUID().toString()
@@ -98,7 +100,9 @@ fun saveTransaction(finance: Finance, row: Transaction, destination: String?): F
         }
         val outgoing = next.copy(transferId = group ?: newId(), cents = -abs(row.cents), category = TRANSFER_CATEGORY)
         remaining += outgoing
-        remaining += outgoing.copy(id = newId(), account = destination, cents = -outgoing.cents)
+        // Keep the other entry's ID, so edits of one transfer on two devices stay one transfer.
+        val partner = group?.let { finance.transactions.firstOrNull { it.transferId == group && it.id != row.id } }
+        remaining += outgoing.copy(id = partner?.id ?: newId(), account = destination, cents = -outgoing.cents)
     } else {
         remaining += next
     }
@@ -125,6 +129,9 @@ fun updateAccount(finance: Finance, previous: String?, rawName: String, note: St
         accounts = accounts,
         transactions = finance.transactions.map { if (previous != null && it.account == previous) it.copy(account = name) else it },
         defaults = finance.defaults?.let { if (previous != null && it.account == previous) it.copy(account = name) else it },
+        recurring = if (previous == null) finance.recurring else finance.recurring?.map {
+            it.copy(account = if (it.account == previous) name else it.account, to = if (it.to == previous) name else it.to)
+        },
     )
 }
 
@@ -164,6 +171,7 @@ fun categoryCatalog(finance: Finance): List<FinanceCategory> {
     }
     finance.transactions.forEach { add(it.category, it.subcategory) }
     finance.budgets?.forEach { add(it.category) }
+    finance.recurring?.forEach { add(it.category, it.subcategory) }
     add(TRANSFER_CATEGORY)
     return result.map { (name, subs) -> FinanceCategory(name, subs.sorted()) }.sortedBy { it.name }
 }
@@ -221,7 +229,15 @@ fun renameCategory(finance: Finance, previous: String, rawName: String, subcateg
     }
     val defaults = finance.defaults?.let { if (subcategory == null && it.category == previous) it.copy(category = name) else it }
     val budgets = finance.budgets?.map { if (subcategory == null && it.category == previous) it.copy(category = name) else it }
-    return withCatalog(finance, catalog).copy(transactions = transactions, defaults = defaults, budgets = budgets)
+    val recurring = finance.recurring?.map { rule ->
+        when {
+            rule.category != previous -> rule
+            subcategory == null -> rule.copy(category = name)
+            rule.subcategory == subcategory -> rule.copy(subcategory = name)
+            else -> rule
+        }
+    }
+    return withCatalog(finance, catalog).copy(transactions = transactions, defaults = defaults, budgets = budgets, recurring = recurring)
 }
 
 fun mergeCategories(finance: Finance, source: String, target: String): Finance {
@@ -250,6 +266,7 @@ fun mergeCategories(finance: Finance, source: String, target: String): Finance {
         transactions = finance.transactions.map { if (it.category == source) it.copy(category = target) else it },
         defaults = defaults,
         budgets = budgets,
+        recurring = finance.recurring?.map { if (it.category == source) it.copy(category = target) else it },
     )
 }
 
@@ -268,7 +285,15 @@ fun deleteCategory(finance: Finance, name: String, subcategory: String? = null):
     }
     val defaults = finance.defaults?.let { if (subcategory == null && it.category == name) it.copy(category = "") else it }
     val budgets = finance.budgets?.filter { subcategory != null || it.category != name }
-    return withCatalog(finance, next).copy(transactions = transactions, defaults = defaults, budgets = budgets)
+    val recurring = finance.recurring?.map { rule ->
+        when {
+            rule.category != name -> rule
+            subcategory == null -> rule.copy(category = "", subcategory = "")
+            rule.subcategory == subcategory -> rule.copy(subcategory = "")
+            else -> rule
+        }
+    }
+    return withCatalog(finance, next).copy(transactions = transactions, defaults = defaults, budgets = budgets, recurring = recurring)
 }
 
 // Display

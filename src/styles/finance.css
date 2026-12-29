@@ -61,6 +61,7 @@
 .finance-budgets { margin: 0 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .finance-budget-heading, .finance-budget-controls, .finance-budget-row, .finance-budget-actions, .finance-bulk-actions, .finance-bulk-toggle { display: flex; align-items: center; gap: 12px; }
 .finance-budget-heading { justify-content: space-between; flex-wrap: wrap; }
+.finance-due .finance-budget-heading { padding-bottom: 10px; }
 .finance-budget-heading h2 { margin: 0; font-size: 17px; font-weight: 500; }
 .finance-budget-controls { flex-wrap: wrap; align-items: end; }
 .finance-budget-controls .finance-date-label { flex: 0 1 150px; }
@@ -189,9 +190,12 @@
 .finance-planned-editor .field-input { margin-top: 0; }
 .finance-planned-editor input:first-child { flex: 1; min-width: 0; }
 .finance-planned-editor input[name="planned-amount"] { width: 110px; }
+.finance-recurring-dialog .finance-planned-row > strong { margin-right: auto; }
+.finance-planned-row .finance-real-balance { width: 130px; margin-top: 0; text-align: right; }
 .finance-planned-dialog .negative { color: var(--danger); }
 @media (max-width: 520px) {
   .finance-planned-editor, .finance-planned-row { flex-wrap: wrap; }
+  .finance-recurring-dialog .finance-planned-name { flex-basis: 100%; }
   .finance-planned-summary { grid-template-columns: 1fr; }
 }
 .finance-account-dialog > .dialog-description { margin-bottom: 12px; }

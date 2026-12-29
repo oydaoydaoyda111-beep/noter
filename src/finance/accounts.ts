@@ -5,7 +5,8 @@ export function updateAccount(finance: Finance, previous: string | undefined, ra
   if (note.length > 2000) throw new Error('Keep account notes under 2,000 characters.');
   if (previous !== undefined && !finance.accounts.some(account => account.name === previous)) throw new Error('Account no longer exists.');
   if (finance.accounts.some(account => account.name !== previous && account.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error('That account already exists.');
-  return { ...finance, accounts: previous === undefined ? [...finance.accounts, { name, note }] : finance.accounts.map(account => account.name === previous ? { ...account, name, note } : account), transactions: finance.transactions.map(row => row.account === previous ? { ...row, account: name } : row), defaults: finance.defaults && finance.defaults.account === previous ? { ...finance.defaults, account: name } : finance.defaults };
+  const recurring = previous === undefined ? undefined : finance.recurring?.map(rule => ({ ...rule, account: rule.account === previous ? name : rule.account, to: rule.to === previous ? name : rule.to }));
+  return { ...finance, ...(recurring && { recurring }), accounts: previous === undefined ? [...finance.accounts, { name, note }] : finance.accounts.map(account => account.name === previous ? { ...account, name, note } : account), transactions: finance.transactions.map(row => row.account === previous ? { ...row, account: name } : row), defaults: finance.defaults && finance.defaults.account === previous ? { ...finance.defaults, account: name } : finance.defaults };
 }
 export function archiveAccount(finance: Finance, name: string, archived: boolean): Finance {
   const account = finance.accounts.find(item => item.name === name);

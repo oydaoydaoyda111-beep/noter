@@ -93,11 +93,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.noter.finance.Finance
 import app.noter.finance.Transaction
+import app.noter.finance.addDue
 import app.noter.finance.balances
+import app.noter.finance.dueEntries
 import app.noter.finance.formatAmount
 import app.noter.finance.formatDate
 import app.noter.finance.removeTransaction
 import app.noter.finance.removeTransactions
+import app.noter.finance.skipDue
+import app.noter.finance.today
 import app.noter.finance.transactionSelection
 import app.noter.model.Settings
 import app.noter.state.FinanceViewModel
@@ -111,7 +115,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
 
-enum class FinanceManager { Accounts, Categories, Budgets, Reports, Planned }
+enum class FinanceManager { Accounts, Categories, Budgets, Reports, Planned, Recurring, Balances }
 
 @Composable
 private fun amountColor(cents: Long): Color = if (cents < 0) NoterColors.danger else NoterColors.positive
@@ -190,6 +194,10 @@ fun FinanceScreen(
             FinanceManager.Budgets -> BudgetsDialog(finance, format, vm::commit) { onManager(null) }
             FinanceManager.Reports -> ReportsDialog(finance, format, onShowTransactions = { month, account -> reportMonth = month to account; onManager(null) }) { onManager(null) }
             FinanceManager.Planned -> PlannedExpensesDialog(finance, format, vm) { onManager(null) }
+            FinanceManager.Recurring -> RecurringDialog(finance, format, { formatDate(it, settings.financeDateFormat) }, vm::commit, onEdit = { rule ->
+                editor = EditRequest(rule.kind, Transaction(rule.id, rule.next, rule.cents, rule.account, rule.category, rule.subcategory, rule.payee, rule.note), rule = rule)
+            }) { onManager(null) }
+            FinanceManager.Balances -> BalanceDialog(finance, format, vm::commit) { onManager(null) }
             null -> {}
         }
         deleting?.let { row ->
@@ -406,6 +414,23 @@ private fun Overview(
             if (vm.status.isNotEmpty() && vm.statusIsError) {
                 Text(vm.status, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             }
+            val scope = rememberCoroutineScope()
+            val day = today()
+            val due = remember(finance, day) { dueEntries(finance, day) }
+            var dueProblem by remember(finance) { mutableStateOf("") }
+            val change = { next: () -> Finance ->
+                try {
+                    val changed = next()
+                    scope.launch { vm.commit(changed) }
+                } catch (error: Exception) {
+                    dueProblem = error.message ?: "Could not save."
+                }
+                Unit
+            }
+            if (due.isNotEmpty()) DueEntries(
+                due, format, { formatDate(it, settings.financeDateFormat) }, !busy, dueProblem,
+                onAdd = { items -> change { addDue(finance, items) } }, onSkip = { item -> change { skipDue(finance, item) } },
+            )
         }
         item {
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
