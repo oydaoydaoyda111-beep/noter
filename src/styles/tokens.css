@@ -80,7 +80,7 @@ progress::-webkit-progress-value { background: currentColor; border-radius: 3px;
   input[type='checkbox']::before { display: none; }
   .tree-row.is-active, .tab.is-active, .format-button.is-active, .search-filter[aria-pressed='true'],
   .settings-tab[aria-selected='true'], .quick-open-option[aria-selected='true'], .slash-option[aria-selected='true'], .database-view-tab[aria-pressed='true'],
-  .workspace-sections button[aria-pressed='true'], .database-table tr.is-selected td { outline: 2px solid Highlight; outline-offset: -2px; }
+  .workspace-sections button[aria-pressed='true'], .segment-option[aria-pressed='true'], .is-drop-target, .database-table tr.is-selected td { outline: 2px solid Highlight; outline-offset: -2px; }
   .field-input:focus, .search-field:focus-within { outline: 2px solid Highlight; }
 }
 .icon { width: 18px; height: 18px; flex: 0 0 auto; }

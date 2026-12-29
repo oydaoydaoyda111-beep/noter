@@ -25,29 +25,30 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   if (document.querySelector('.settings-dialog')) return;
   const dialog = el('dialog', 'dialog settings-dialog');
   dialog.setAttribute('aria-labelledby', 'settings-title');
-  const header = el('div', 'dialog-header');
+  const side = el('div', 'settings-side'), content = el('div', 'settings-content');
   const title = el('h2', '', 'Settings'); title.id = 'settings-title';
-  const close = button('Close settings'); close.append(icon('close')); header.append(title, close);
-  dialog.append(header, el('p', 'dialog-description', 'Make Noter work the way you do.'));
-  const navigation = el('div', 'settings-navigation'); navigation.setAttribute('role', 'tablist'); navigation.setAttribute('aria-label', 'Settings sections');
-  const panels = ['Appearance', 'Workspace', 'Finance'].map((name, index) => {
-    const tab = button(name, 'settings-tab'); tab.textContent = name; tab.setAttribute('role', 'tab'); tab.id = `settings-tab-${index}`;
+  const close = button('Close settings', 'icon-button settings-close'); close.append(icon('close'));
+  const navigation = el('div', 'settings-navigation'); navigation.setAttribute('role', 'tablist'); navigation.setAttribute('aria-label', 'Settings sections'); navigation.setAttribute('aria-orientation', 'vertical');
+  const panels = ([['Appearance', 'palette'], ['Workspace', 'folder'], ['Finance', 'table']] as const).map(([name, symbol], index) => {
+    const tab = button(name, 'settings-tab'); tab.append(icon(symbol), name); tab.setAttribute('role', 'tab'); tab.id = `settings-tab-${index}`;
     const panel = el('section', 'settings-panel'); panel.id = `settings-panel-${index}`; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
     tab.setAttribute('aria-controls', panel.id); navigation.append(tab); return { tab, panel };
   });
   function show(index: number, focus = false) {
-    panels.forEach((item, current) => { item.tab.setAttribute('aria-selected', String(index === current)); item.tab.tabIndex = index === current ? 0 : -1; item.panel.hidden = index !== current; });
+    panels.forEach((item, current) => { item.tab.setAttribute('aria-selected', String(index === current)); item.tab.tabIndex = index === current ? 0 : -1; item.panel.hidden = index !== current; }); content.scrollTop = 0;
     if (focus) panels[index].tab.focus();
   }
   panels.forEach((item, index) => {
     item.tab.onclick = () => show(index);
     item.tab.onkeydown = event => {
-      const next = event.key === 'ArrowRight' ? (index + 1) % panels.length : event.key === 'ArrowLeft' ? (index + panels.length - 1) % panels.length : event.key === 'Home' ? 0 : event.key === 'End' ? panels.length - 1 : -1;
+      const next = ['ArrowRight', 'ArrowDown'].includes(event.key) ? (index + 1) % panels.length : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? (index + panels.length - 1) % panels.length : event.key === 'Home' ? 0 : event.key === 'End' ? panels.length - 1 : -1;
       if (next >= 0) { event.preventDefault(); show(next, true); }
     };
   });
-  dialog.append(navigation, ...panels.map(item => item.panel)); show(0);
+  side.append(title, navigation); content.append(...panels.map(item => item.panel)); dialog.append(side, content, close); show(0);
   let section = panels[0].panel;
+
+  const group = (name: string) => section.append(el('h3', 'settings-group', name));
 
   function row(label: string, description: string, control: HTMLElement) {
     const wrapper = el('div', 'setting-row');
@@ -56,23 +57,29 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     const id = `setting-${label.toLowerCase().replace(/\s+/g, '-')}`;
     const field = control.matches('input,select') ? control : control.querySelector<HTMLElement>('input,select');
     if (field) { field.id = id; name.htmlFor = id; }
+    else if (control.matches('button')) control.setAttribute('aria-label', `${label}: ${control.textContent}`);
     else { name.id = `${id}-label`; control.setAttribute('aria-labelledby', name.id); }
     copy.append(name, el('p', 'setting-description', description)); wrapper.append(copy, control); section.append(wrapper);
   }
 
-  const fontOptions = el('div', 'font-style-options');
-  fontOptions.setAttribute('role', 'group');
-  for (const [style, label] of [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']] as const) {
-    const control = button(`Use ${label.toLowerCase()} document font`, 'font-style-button');
-    control.textContent = label; control.dataset.fontStyle = style;
-    control.setAttribute('aria-pressed', String(store.workspace.settings.fontStyle === style));
-    control.onclick = () => {
-      store.configure({ fontStyle: style });
-      fontOptions.querySelectorAll<HTMLButtonElement>('button').forEach(option => option.setAttribute('aria-pressed', String(option === control)));
-    };
-    fontOptions.append(control);
+  function segmentSetting<K extends keyof Settings>(key: K, label: string, description: string, options: [Settings[K], string][]) {
+    const control = el('div', 'segment-options'); control.setAttribute('role', 'group');
+    for (const [value, text] of options) {
+      const option = button(text, 'segment-option'); option.textContent = text; option.dataset.setting = `${key}-${value}`;
+      option.setAttribute('aria-pressed', String(store.workspace.settings[key] === value));
+      option.onclick = () => {
+        store.configure({ [key]: value });
+        control.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === option)));
+      };
+      control.append(option);
+    }
+    row(label, description, control);
   }
-  row('Document font', 'Choose the character of your page.', fontOptions);
+  const preview = el('div', 'font-preview');
+  const previewLine = store.activeNote?.markdown.split('\n').find(line => line.trim())?.replace(/^[#>]+\s*/, '').replace(/[`*_]/g, '');
+  preview.append(el('p', 'font-preview-title', store.activeNote?.name ?? 'A little room to think'), el('p', 'font-preview-body', previewLine ?? 'Make the page feel like your own.'));
+  group('Page'); section.append(preview);
+  segmentSetting('fontStyle', 'Document font', 'Choose the character of your page.', [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']]);
 
   const font = el('div', 'font-control');
   const range = el('input'); range.type = 'range'; range.min = '14'; range.max = '24'; range.step = '1';
@@ -86,71 +93,72 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     const select = el('select', 'setting-select');
     options.forEach(([value, text]) => { const option = el('option', '', text); option.value = value; select.append(option); });
     select.value = String(store.workspace.settings[key]);
-    select.onchange = () => store.configure({ [key]: ['autosaveDelay', 'documentWidth', 'financePageSize'].includes(key) ? Number(select.value) : select.value });
+    select.onchange = () => store.configure({ [key]: ['autosaveDelay', 'financePageSize'].includes(key) ? Number(select.value) : select.value });
     row(label, description, select);
   }
-  selectSetting('documentWidth', 'Reading width', 'A little more space, or a closer focus.', [['720', 'Narrow (720 px)'], ['790', 'Balanced (790 px)'], ['850', 'Wide (850 px)']]);
-  const preview = el('div', 'font-preview');
-  const previewLine = store.activeNote?.markdown.split('\n').find(line => line.trim())?.replace(/^[#>]+\s*/, '').replace(/[`*_]/g, '');
-  preview.append(el('span', 'font-preview-label', 'Preview'), el('h3', 'font-preview-title', store.activeNote?.name ?? 'A little room to think'), el('p', 'font-preview-body', previewLine ?? 'Make the page feel like your own.'));
-  section.append(preview);
-  selectSetting('density', 'Interface spacing', 'Give the sidebar a little more room.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]);
-  selectSetting('accentColor', 'Accent color', 'Highlights, buttons, and selection.', [['blue', 'Soft blue'], ['green', 'Sage green'], ['purple', 'Lavender']]);
-  selectSetting('motion', 'Animation', 'Set the pace of the interface.', [['full', 'Natural'], ['subtle', 'Subtle'], ['none', 'None']]);
+  segmentSetting('documentWidth', 'Reading width', 'A little more space, or a closer focus.', [[720, 'Narrow'], [790, 'Balanced'], [850, 'Wide']]);
+  group('Interface');
+  segmentSetting('density', 'Sidebar spacing', 'Give the sidebar a little more room.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]);
+  segmentSetting('accentColor', 'Accent color', 'Highlights, buttons, and selection.', [['blue', 'Soft blue'], ['green', 'Sage green'], ['purple', 'Lavender']]);
+  segmentSetting('motion', 'Animation', 'Set the pace of the interface.', [['full', 'Natural'], ['subtle', 'Subtle'], ['none', 'None']]);
   function toggleSetting(key: 'spellcheck' | 'showNoteStats' | 'financeRememberEntries' | 'financeShowAccountNotes', label: string, description: string) {
-    const control = el('input', 'setting-checkbox'); control.type = 'checkbox'; control.checked = store.workspace.settings[key]; control.onchange = () => store.configure({ [key]: control.checked }); row(label, description, control);
+    const control = el('input', 'setting-checkbox'); control.type = 'checkbox'; control.setAttribute('role', 'switch'); control.checked = store.workspace.settings[key]; control.onchange = () => store.configure({ [key]: control.checked }); row(label, description, control);
   }
   section = panels[1].panel;
+  group('General');
   selectSetting('startupSection', 'Start in', 'The section shown when you next open Noter.', [['last', 'Last used section'], ['notes', 'Notes'], ['finance', 'Finance']]);
   toggleSetting('spellcheck', 'Spellcheck', 'Check spelling while writing notes.');
   toggleSetting('showNoteStats', 'Word and character counts', 'Show note statistics in the status bar.');
   selectSetting('autosaveDelay', 'Autosave', 'How soon edits are stored on this device.', [['250', '250 ms'], ['650', '650 ms'], ['1200', '1.2 seconds'], ['2000', '2 seconds']]);
-  const data = el('div', 'settings-data');
-  data.append(el('h3', '', 'Workspace'), el('p', 'setting-description', 'Notes are Markdown files in your workspace folder.'));
-  const restore = button('Restore demo notes', 'button-secondary'); restore.textContent = 'Restore demo notes';
+  const restore = button('Restore demo notes', 'button-secondary'); restore.textContent = 'Restore demo';
   restore.onclick = async () => {
     const confirmed = await askDialog({ title: 'Restore the demo workspace?', description: 'This replaces your current notes and folders with the original examples. Your appearance settings will stay.', submit: 'Restore demo', danger: true });
     if (confirmed) { const next = demoWorkspace(); next.settings = { ...store.workspace.settings }; store.replace(next); }
   };
-  const erase = button('Erase notes', 'text-button danger'); erase.textContent = 'Erase notes';
+  const erase = button('Erase notes', 'button-danger'); erase.textContent = 'Erase…';
   erase.onclick = async () => {
     const confirmed = await askDialog({ title: 'Erase notes and reset settings?', description: 'This removes notes, folders, and open tabs, and resets preferences. Deleted notes stay in Recently deleted for 30 days. Your Finance transactions and accounts are kept.', submit: 'Erase notes', danger: true });
     if (confirmed) { store.replace(emptyWorkspace()); void finish(); }
   };
-  const actions = el('div', 'settings-data-actions');
   if (dataActions) {
-    data.append(el('p', 'setting-description settings-vault-path', workspacePath));
-    const result = el('p', 'setting-description'); result.setAttribute('role', 'status');
-    function dataButton(label: string, callback: () => Promise<void>) {
+    const result = el('p', 'setting-description settings-result'); result.setAttribute('role', 'status');
+    const dataButton = (label: string, callback: () => Promise<void>) => {
       const control = button(label, 'button-secondary'); control.textContent = label;
-      control.onclick = async () => { control.disabled = true; try { await callback(); } catch (error) { result.textContent = String(error); } finally { control.disabled = false; } }; actions.append(control);
-    }
-    dataButton('Change workspace folder', dataActions.chooseFolder);
-    dataButton('Reload synced files', async () => { dialog.close(); await dataActions.reload(); });
-    dataButton('Recently deleted', async () => { await dataActions.showDeleted(); dialog.close(); });
-    dataButton('Export notes backup', dataActions.exportNotes);
-    dataButton('Restore notes backup', dataActions.importNotes);
-    data.append(result);
+      control.onclick = async () => { control.disabled = true; try { await callback(); } catch (error) { result.textContent = String(error); } finally { control.disabled = false; } };
+      return control;
+    };
+    group('Files');
+    row('Workspace folder', workspacePath || 'Notes are Markdown files in your workspace folder.', dataButton('Change folder', dataActions.chooseFolder));
+    row('Synced files', 'Load changes from your other devices now.', dataButton('Reload', async () => { dialog.close(); await dataActions.reload(); }));
+    row('Recently deleted', 'Restore notes deleted in the last 30 days.', dataButton('Open', async () => { await dataActions.showDeleted(); dialog.close(); }));
+    const backup = el('div', 'settings-buttons'); backup.setAttribute('role', 'group'); backup.append(dataButton('Export', dataActions.exportNotes), dataButton('Restore', dataActions.importNotes));
+    row('Notes backup', 'One file with all notes, folders and settings. Finance is separate.', backup);
+    section.append(result);
   }
-  actions.append(restore, erase); data.append(actions); section.append(data);
+  group('Start over');
+  row('Demo notes', 'Replace your notes with the original examples.', restore);
+  row('Erase notes', 'Remove all notes and reset settings. Finance is kept.', erase);
   section = panels[2].panel;
+  group('Amounts and dates');
   selectSetting('financeCurrency', 'Currency display', 'Labels amounts only; no conversion is performed. Use one currency for all accounts.', [['', 'No currency label'], ['AZN', 'AZN — Manat'], ['USD', 'USD — Dollar'], ['EUR', 'EUR — Euro'], ['GBP', 'GBP — Pound'], ['TRY', 'TRY — Lira']]);
   selectSetting('financeDateFormat', 'Date display', 'How transaction dates appear in the table.', [['iso', 'YYYY-MM-DD'], ['dmy', 'DD/MM/YYYY'], ['mdy', 'MM/DD/YYYY']]);
-  selectSetting('financeTableDensity', 'Transaction spacing', 'Choose how much space each row uses.', [['compact', 'Compact'], ['comfortable', 'Comfortable']]);
+  group('Transaction list');
+  segmentSetting('financeTableDensity', 'Transaction spacing', 'Choose how much space each row uses.', [['compact', 'Compact'], ['comfortable', 'Comfortable']]);
   selectSetting('financePageSize', 'Transactions per page', 'How many matching entries appear at once.', [['25', '25'], ['50', '50'], ['100', '100'], ['200', '200']]);
+  group('New entries');
   const accountOptions: [string, string][] = [['', 'Automatic'], ...accounts.map(name => [name, name] as [string, string])];
   const defaultAccount = store.workspace.settings.financeDefaultAccount;
   if (defaultAccount && !accounts.includes(defaultAccount)) accountOptions.push([defaultAccount, `${defaultAccount} (unavailable)`]);
   selectSetting('financeDefaultAccount', 'Default account', 'Use this account for new entries. Automatic uses the last account when remembering entries is on.', accountOptions);
   toggleSetting('financeRememberEntries', 'Remember entry choices', 'Reuse your last account and category for the next entry.');
   toggleSetting('financeShowAccountNotes', 'Account notes', 'Show account notes underneath each balance.');
-  section.append(el('p', 'setting-description', 'Finance data is stored in .noter inside your synced folder. Use Export Excel backup for a workbook copy.'));
+  section.append(el('p', 'setting-description settings-result', 'Finance data is stored in .noter inside your synced folder. Use Export Excel backup for a workbook copy.'));
   const reset = button('Reset preferences', 'button-secondary'); reset.textContent = 'Reset preferences';
   reset.onclick = async () => {
     const answer = await askDialog({ title: 'Reset preferences?', description: 'Restore default appearance, workspace, and Finance preferences. Your notes, transactions, and accounts are kept.', submit: 'Reset preferences' });
     if (answer) { store.configure({ ...defaultSettings }); dialog.close(); }
   };
-  const footer = el('div', 'settings-footer'); footer.append(el('span', '', 'Changes apply immediately and save on this device.'), reset); dialog.append(footer);
+  side.append(reset);
   let closing = false;
   async function finish() {
     if (closing) return;
@@ -163,5 +171,5 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     if (event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) void finish();
   });
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
-  document.body.append(dialog); dialog.showModal(); close.focus();
+  document.body.append(dialog); dialog.showModal(); panels[0].tab.focus();
 }

@@ -108,9 +108,13 @@ export async function startApp(mount: HTMLElement) {
   let changedSinceLoad = false;
   const scrollPositions = new Map<string, number>();
 
-  function notify(message: string) {
+  function notify(message: string, undo?: () => void) {
     const notification = get('notification'); notification.textContent = message; notification.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { notification.hidden = true; }, 2400);
+    if (undo) {
+      const control = el('button', 'text-button', 'Undo'); control.type = 'button';
+      control.onclick = () => { notification.hidden = true; undo(); }; notification.append(control);
+    }
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { notification.hidden = true; }, undo ? 7000 : 2400);
   }
 
   let editVersion = 0, unsaved = false, applyingDisk = false, polling = false, checkingFiles = false;
@@ -263,6 +267,19 @@ export async function startApp(mount: HTMLElement) {
     if (answer) { store.move(node.id, answer.folder || null); void saveNow(); }
   }
 
+  function moveDragged(id: string, parentId: string | null) {
+    commitTitle();
+    const { name, parentId: previous } = store.workspace.nodes[id];
+    store.move(id, parentId); void saveNow();
+    notify(`Moved “${name}” to ${parentId ? store.workspace.nodes[parentId].name : 'the top level'}`, () => {
+      const node = store.workspace.nodes[id];
+      if (!node || (previous && !store.workspace.nodes[previous])) { notify('This move can no longer be undone.'); return; }
+      store.move(id, previous);
+      if (node.name !== name) store.rename(id, name);
+      void saveNow();
+    });
+  }
+
   function nodeMenu(node: WorkspaceNode, x: number, y: number, trigger: HTMLElement) {
     const items: MenuItem[] = node.type === 'folder'
       ? [{ label: 'New note inside', icon: 'plus', action: () => createNote(node.id) }, { label: 'New folder inside', icon: 'folderPlus', action: () => void createFolder(node.id) }]
@@ -274,7 +291,7 @@ export async function startApp(mount: HTMLElement) {
   const editor = createEditor(editorRoot, get('format-toolbar'), markdown => {
     if (store.activeNote) store.edit(store.activeNote.id, markdown);
   }, () => store.activeNote ? store.path(store.activeNote.id).length : 0, noteLinks);
-  const tree = createTree(get('file-tree'), store, { open, menu: nodeMenu, createNote });
+  const tree = createTree(get('file-tree'), store, { open, menu: nodeMenu, createNote, move: moveDragged });
   const tabs = createTabs(get('tabs'), store, open);
   const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, open, tree.reveal);
   const quickOpen = createQuickOpen(store, open);

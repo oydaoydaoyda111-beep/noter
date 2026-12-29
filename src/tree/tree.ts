@@ -8,12 +8,48 @@ export interface TreeActions {
   open: (id: string) => void;
   menu: (node: WorkspaceNode, x: number, y: number, trigger: HTMLElement) => void;
   createNote: (parentId: string | null) => void;
+  move: (id: string, parentId: string | null) => void;
 }
 
 export function createTree(container: HTMLElement, store: Store, actions: TreeActions) {
   container.setAttribute('role', 'tree');
   container.setAttribute('aria-label', 'Workspace files');
   let selectedFolder: string | null = null;
+  let dragged: string | null = null, dropTarget: HTMLElement | null = null;
+  let expandTimer: ReturnType<typeof setTimeout> | undefined;
+  // The space below the last row belongs to the top level too.
+  const area = container.parentElement!;
+
+  function showTarget(element: HTMLElement | null) {
+    if (element === dropTarget) return;
+    clearTimeout(expandTimer);
+    dropTarget?.classList.remove('is-drop-target'); element?.classList.add('is-drop-target'); dropTarget = element;
+    const folder = element?.dataset.nodeId;
+    if (folder && store.workspace.collapsedFolders.includes(folder)) expandTimer = setTimeout(() => store.toggleFolder(folder), 600);
+  }
+  function endDrag() { dragged = null; showTarget(null); }
+  /** The folder under the pointer, null for the top level, or undefined when the dragged item cannot go there. */
+  function destinationAt(target: Element): string | null | undefined {
+    const node = dragged ? store.workspace.nodes[dragged] : undefined;
+    if (!node) return undefined;
+    let over = store.workspace.nodes[target.closest<HTMLElement>('.tree-node')?.dataset.nodeId ?? ''];
+    if (over?.type === 'note') over = store.workspace.nodes[over.parentId ?? ''];
+    for (let folder = over; folder; folder = store.workspace.nodes[folder.parentId ?? '']) if (folder.id === node.id) return undefined;
+    const parentId = over?.id ?? null;
+    return parentId === node.parentId ? undefined : parentId;
+  }
+  area.addEventListener('dragover', event => {
+    if (!dragged) return;
+    const parentId = destinationAt(event.target as Element);
+    showTarget(parentId === undefined ? null : parentId ? container.querySelector<HTMLElement>(`.tree-node[data-node-id="${CSS.escape(parentId)}"]`) : area);
+    if (parentId !== undefined) { event.preventDefault(); event.dataTransfer!.dropEffect = 'move'; }
+  });
+  area.addEventListener('dragleave', event => { if (!area.contains(event.relatedTarget as Node | null)) showTarget(null); });
+  area.addEventListener('drop', event => {
+    const id = dragged, parentId = destinationAt(event.target as Element);
+    endDrag();
+    if (id && parentId !== undefined) { event.preventDefault(); actions.move(id, parentId); }
+  });
 
   function renderNode(id: string, depth: number): HTMLElement {
     const node = store.workspace.nodes[id];
@@ -49,6 +85,12 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
       event.preventDefault(); selectedFolder = node.type === 'folder' ? node.id : node.parentId;
       actions.menu(node, event.clientX, event.clientY, control);
     };
+    row.draggable = true;
+    row.ondragstart = event => {
+      dragged = id; event.dataTransfer!.effectAllowed = 'move'; event.dataTransfer!.setData('application/x-noter-node', id);
+      row.classList.add('is-dragged');
+    };
+    row.ondragend = () => { row.classList.remove('is-dragged'); endDrag(); };
     row.append(control, more); group.append(row);
     if (node.type === 'folder') {
       const wrapper = el('div', 'folder-children'); wrapper.dataset.folderId = id;
