@@ -24,7 +24,7 @@ function excerpt(note: Note, query: string): string {
   return (start > 0 ? '…' : '') + plain.slice(start, start + 110) + (plain.length > start + 110 ? '…' : '');
 }
 
-export function createSearch(input: HTMLInputElement, clear: HTMLButtonElement, results: HTMLElement, tree: HTMLElement, label: HTMLElement, filters: HTMLElement, store: Store, open: (id: string) => void) {
+export function createSearch(input: HTMLInputElement, clear: HTMLButtonElement, results: HTMLElement, tree: HTMLElement, label: HTMLElement, filters: HTMLElement, store: Store, open: (id: string) => void, closed: () => void) {
   const scopes = [
     { id: 'all', label: 'All', placeholder: 'Search anything…', hint: 'note names, contents, and folder paths' },
     { id: 'names', label: 'Names', placeholder: 'Search note names…', hint: 'note names' },
@@ -52,9 +52,10 @@ export function createSearch(input: HTMLInputElement, clear: HTMLButtonElement, 
 
   function render() {
     const query = input.value.trim();
+    const wasSearching = !results.hidden;
     results.hidden = !query; tree.hidden = !!query; clear.hidden = !input.value;
     results.replaceChildren();
-    if (!query) { label.textContent = 'Workspace'; return; }
+    if (!query) { label.textContent = 'Workspace'; if (wasSearching) closed(); return; }
     const key = `${scope.id} ${query}`;
     if (key !== shownQuery) { shownQuery = key; limit = 100; }
     const lower = query.toLowerCase();

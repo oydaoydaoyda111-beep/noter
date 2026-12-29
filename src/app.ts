@@ -279,7 +279,7 @@ export async function startApp(mount: HTMLElement) {
   }, () => store.activeNote ? store.path(store.activeNote.id).length : 0, noteLinks);
   const tree = createTree(get('file-tree'), store, { open, menu: nodeMenu, createNote });
   const tabs = createTabs(get('tabs'), store, open);
-  const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, open);
+  const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, open, tree.reveal);
 
   function updateStats() {
     const walker = document.createTreeWalker(editorRoot, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest('.database-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
@@ -336,7 +336,7 @@ export async function startApp(mount: HTMLElement) {
     }, 300);
   }
 
-  store.subscribe(change => {
+  store.subscribe((change, id) => {
     if (change === 'structure' || change === 'reset') { resolver = null; files = null; }
     if (applyingDisk) {
       // Incoming changes to other notes must not reset the caret, selection or undo history of the open note.
@@ -344,7 +344,7 @@ export async function startApp(mount: HTMLElement) {
       tree.reset(); applySettings(store.workspace.settings); tree.render(); tabs.render(); search.reset(); renderNote(); renderCount(); return;
     }
     if (change === 'tabs' || change === 'folders') {
-      if (change === 'tabs') { tabs.render(); tree.activeState(); renderNote(); search.render(); } else tree.folderState();
+      if (change === 'tabs') { tabs.render(); tree.activeState(); if (id) tree.reveal(); renderNote(); search.render(); } else tree.folderState();
       persistView(); return;
     }
     editVersion++; unsaved = true; changedSinceLoad = true;

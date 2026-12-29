@@ -75,6 +75,17 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
     });
   }
 
+  function reveal() {
+    folderState();
+    // A folder that just opened has its full height only after its animation.
+    void Promise.allSettled(container.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => {
+      const row = container.querySelector<HTMLElement>('.tree-row.is-active');
+      if (!row || row.closest('.is-collapsed')) return;
+      const area = container.parentElement!.getBoundingClientRect(), bounds = row.getBoundingClientRect();
+      row.scrollIntoView({ block: bounds.bottom <= area.top || bounds.top >= area.bottom ? 'center' : 'nearest' });
+    });
+  }
+
   container.addEventListener('keydown', event => {
     const target = event.target as HTMLElement;
     if (!target.classList.contains('tree-control')) return;
@@ -110,6 +121,7 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
       if (focusedId) Array.from(container.querySelectorAll<HTMLButtonElement>('[data-id]')).find(control => control.dataset.id === focusedId)?.focus();
     },
     folderState,
+    reveal,
     activeState() {
       container.querySelectorAll<HTMLButtonElement>('.tree-control').forEach(control => {
         if (store.workspace.nodes[control.dataset.id!]?.type !== 'note') return;

@@ -40,7 +40,7 @@ kbd { font-family: inherit; font-size: 11px; color: var(--text-muted); font-weig
 .tree-row:hover { background: var(--surface-hover); }
 .tree-row.is-active { background: linear-gradient(90deg, #a7cde313, #a7cde30a); box-shadow: inset 0 0 0 1px #b4d2e512, inset 0 1px 0 #e0f0fc05; }
 .tree-row.is-active:hover { background: #a7cde319; }
-.tree-row.is-active::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; background: var(--accent); border-radius: 2px; opacity: .9; }
+.tree-row.is-active::before, .tree-node:has(> .is-collapsed .is-active) > .folder-row::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 2px; background: var(--accent); border-radius: 2px; opacity: .9; }
 .tree-control { height: 100%; width: 100%; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 0 34px 0 calc(7px + var(--depth) * 16px); border: 0; border-radius: 6px; text-align: left; color: #b0bdc8; background: transparent; font-size: 14px; }
 .tree-control .icon { width: 18px; height: 18px; color: #8a9dab; transition: color var(--motion-fast); }
 .tree-row:hover .tree-control .icon { color: #b1c6d5; }

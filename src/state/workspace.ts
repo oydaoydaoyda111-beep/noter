@@ -31,6 +31,11 @@ export function createStore(initial: Workspace) {
   const expand = (id: string | null) => {
     for (let folder = id; folder; folder = workspace.nodes[folder]?.parentId ?? null) workspace.collapsedFolders = workspace.collapsedFolders.filter(item => item !== folder);
   };
+  /** Makes a note the open one and opens the folders around it, so the sidebar can show it. */
+  const activate = (id: string | null) => {
+    workspace.activeNoteId = id;
+    if (id) expand(workspace.nodes[id].parentId);
+  };
   const emitRelinked = (changed: string[]) => { if (workspace.activeNoteId && changed.includes(workspace.activeNoteId)) emit('relinked', workspace.activeNoteId); };
 
   return {
@@ -46,15 +51,16 @@ export function createStore(initial: Workspace) {
     open(id: string) {
       if (workspace.nodes[id]?.type !== 'note') return;
       if (!workspace.openTabs.includes(id)) workspace.openTabs.push(id);
-      workspace.activeNoteId = id;
+      activate(id);
       emit('tabs', id);
     },
     close(id: string) {
       const index = workspace.openTabs.indexOf(id);
       if (index < 0) return;
       workspace.openTabs.splice(index, 1);
-      if (workspace.activeNoteId === id) workspace.activeNoteId = workspace.openTabs[Math.min(index, workspace.openTabs.length - 1)] ?? null;
-      emit('tabs');
+      const wasActive = workspace.activeNoteId === id;
+      if (wasActive) activate(workspace.openTabs[Math.min(index, workspace.openTabs.length - 1)] ?? null);
+      emit('tabs', wasActive ? workspace.activeNoteId ?? undefined : undefined);
     },
     create(type: 'note' | 'folder', name: string, parentId: string | null, markdown = ''): WorkspaceNode {
       if (parentId && workspace.nodes[parentId]?.type !== 'folder') parentId = null;
@@ -101,11 +107,12 @@ export function createStore(initial: Workspace) {
       list.splice(list.indexOf(id), 1);
       const activeIndex = workspace.openTabs.indexOf(workspace.activeNoteId ?? '');
       workspace.openTabs = workspace.openTabs.filter(tab => !ids.has(tab));
-      if (workspace.activeNoteId && ids.has(workspace.activeNoteId)) workspace.activeNoteId = workspace.openTabs[Math.min(activeIndex, workspace.openTabs.length - 1)] ?? null;
+      const wasActive = !!workspace.activeNoteId && ids.has(workspace.activeNoteId);
+      if (wasActive) activate(workspace.openTabs[Math.min(activeIndex, workspace.openTabs.length - 1)] ?? null);
       workspace.collapsedFolders = workspace.collapsedFolders.filter(folder => !ids.has(folder));
       ids.forEach(nodeId => delete workspace.nodes[nodeId]);
       emit('structure');
-      emit('tabs');
+      emit('tabs', wasActive ? workspace.activeNoteId ?? undefined : undefined);
     },
     toggleFolder(id: string) {
       if (workspace.nodes[id]?.type !== 'folder') return;
