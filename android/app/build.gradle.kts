@@ -14,8 +14,8 @@ android {
         applicationId = "app.noter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "0.3.25"
+        versionCode = 29
+        versionName = "0.3.26"
         testInstrumentationRunner = "app.noter.StorageContractCheck"
     }
 

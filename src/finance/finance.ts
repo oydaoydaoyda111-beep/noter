@@ -69,7 +69,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     catch (error) { message(error instanceof Error ? error.message : String(error), true); return false; }
     finally { busy = false; render(); }
   }
-  const entries = (count: number) => `${count} ${count === 1 ? 'entry' : 'entries'}`;
+  const entries = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'entry' : 'entries'}`;
   async function commitRemoval(next: Finance): Promise<boolean> {
     const kept = new Set(next.transactions.map(row => row.id)), removed = finance!.transactions.filter(row => !kept.has(row.id));
     if (!await commit(next)) return false;
@@ -241,13 +241,12 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
   function render() {
     body.replaceChildren();
     const header = el('div', 'finance-header');
-    const heading = el('div'); heading.append(el('p', 'finance-eyebrow', 'PERSONAL FINANCE'), el('h1', '', 'Your money, in focus.'), el('p', 'finance-subtitle', 'Quick entries. Clear balances. Excel backups.'));
     const tools = el('div', 'finance-actions'); tools.append(action(finance ? 'Import workbook' : 'Import bank.xlsx', () => void chooseWorkbook()), action('Export Excel backup', () => void download())); tools.lastElementChild?.toggleAttribute('disabled', !finance || busy);
     tools.append(action('Settings', openSettings));
-    header.append(heading, tools); body.append(header);
+    header.append(el('h1', '', 'Finance'), tools); body.append(header);
     if (!loaded) { body.append(el('p', '', 'Opening Finance…')); return; }
     if (!finance) {
-      const welcome = el('div', 'finance-welcome'); welcome.append(el('span', 'finance-welcome-symbol', '↗'), el('h2', '', 'Bring your workbook into Noter'), el('p', '', 'Import bank.xlsx once. Your actions become transactions, account balances update automatically, and the other sheets stay in your Excel backups.'), action('Choose Excel workbook', () => void chooseWorkbook(), true), el('p', 'finance-local', 'Saved on this device. Export backups regularly.'));
+      const welcome = el('div', 'finance-welcome'); const symbol = el('span', 'finance-welcome-symbol'); symbol.append(icon('table')); welcome.append(symbol, el('h2', '', 'Bring your workbook into Noter'), el('p', '', 'Import bank.xlsx once. Your actions become transactions, account balances update automatically, and the other sheets stay in your Excel backups.'), action('Choose Excel workbook', () => void chooseWorkbook(), true), el('p', 'finance-local', 'Saved on this device. Export backups regularly.'));
       const start = el('form'), label = el('label', 'field-label', 'Or start without Excel: name your first account'), name = el('input', 'field-input');
       name.name = 'account'; name.required = true; name.maxLength = 120; name.placeholder = 'Cash'; name.autocomplete = 'off'; name.disabled = busy || loadError; label.append(name);
       const submit = el('button', 'button-secondary', 'Start with this account'); submit.type = 'submit'; submit.disabled = busy || loadError;
@@ -260,18 +259,37 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       welcome.append(start); body.append(welcome); return;
     }
     const summary = el('div', 'finance-summary'), balance = balances(finance);
-    const card = (label: string, value: number, note?: string) => { const item = el('div', 'finance-account'); item.append(el('span', 'finance-account-label', label), el('strong', value < 0 ? 'negative' : '', format(value))); if (note) item.append(el('span', 'finance-account-note', note)); return item; };
-    summary.append(card('Total balance', [...balance.values()].reduce((sum, cents) => sum + cents, 0)));
-    for (const account of finance.accounts) summary.append(card(`${account.name}${account.archived ? ' · Archived' : ''}`, balance.get(account.name) ?? 0, getSettings().financeShowAccountNotes ? account.note : undefined)); body.append(summary);
-    const entry = el('div', 'finance-entry'); entry.append(action('− Expense', () => transactionDialog('expense'), true), action('+ Income', () => transactionDialog('income')), action('⇄ Transfer', () => transactionDialog('transfer')), action('Manage accounts', () => manageAccounts(() => finance!, commit, format, () => getSettings().financeDefaultAccount, setDefaultAccount)), action('Manage categories', () => manageCategories(() => finance!, commit))); body.append(entry);
-    entry.append(action('Planned expenses', () => showPlannedExpenses(() => finance!, format, () => root.querySelector<HTMLButtonElement>('[aria-label="Planned expenses"]')?.focus())));
-    entry.append(action('Recurring', () => showRecurring(() => finance!, commit, format, date => formatFinanceDate(date, getSettings().financeDateFormat), editRecurring, () => root.querySelector<HTMLButtonElement>('[aria-label="Recurring"]')?.focus())),
+    const total = el('div', 'finance-total'), sum = [...balance.values()].reduce((sum, cents) => sum + cents, 0);
+    const entry = el('div', 'finance-entry');
+    for (const [label, kind, symbol] of [['Expense', 'expense', 'minus'], ['Income', 'income', 'plus'], ['Transfer', 'transfer', 'swap']] as const) { const control = action(label, () => transactionDialog(kind), kind === 'expense'); control.prepend(icon(symbol)); entry.append(control); }
+    total.append(el('span', 'finance-account-label', 'Total balance'), el('strong', sum < 0 ? 'negative' : '', format(sum)), entry);
+    const accounts = el('div', 'finance-accounts'); accounts.setAttribute('role', 'group'); accounts.setAttribute('aria-label', 'Filter transactions by account');
+    for (const account of finance.accounts) {
+      const cents = balance.get(account.name) ?? 0;
+      if (account.archived && !cents) continue;
+      const item = el('button', 'finance-account'); item.type = 'button'; item.disabled = busy; item.dataset.account = account.name; item.setAttribute('aria-pressed', String(accountFilter === account.name));
+      item.append(el('span', 'finance-account-label', `${account.name}${account.archived ? ' · Archived' : ''}`), el('strong', cents < 0 ? 'negative' : '', format(cents)));
+      if (getSettings().financeShowAccountNotes && account.note) item.append(el('span', 'finance-account-note', account.note));
+      item.onclick = () => {
+        const chosen = accountFilter !== account.name; accountFilter = chosen ? account.name : ''; page = 0; selected.clear(); render();
+        if (chosen) { root.querySelector('.finance-filters')?.scrollIntoView({ block: 'start' }); root.querySelector<HTMLElement>('.finance-filters input')?.focus({ preventScroll: true }); }
+        else [...root.querySelectorAll<HTMLElement>('.finance-account')].find(control => control.dataset.account === account.name)?.focus({ preventScroll: true });
+      };
+      accounts.append(item);
+    }
+    summary.append(total, accounts); body.append(summary);
+    const manage = el('div', 'finance-manage'); manage.append(action('Manage accounts', () => manageAccounts(() => finance!, commit, format, () => getSettings().financeDefaultAccount, setDefaultAccount)), action('Manage categories', () => manageCategories(() => finance!, commit))); body.append(manage);
+    manage.append(action('Planned expenses', () => showPlannedExpenses(() => finance!, format, () => root.querySelector<HTMLButtonElement>('[aria-label="Planned expenses"]')?.focus())));
+    manage.append(action('Recurring', () => showRecurring(() => finance!, commit, format, date => formatFinanceDate(date, getSettings().financeDateFormat), editRecurring, () => root.querySelector<HTMLButtonElement>('[aria-label="Recurring"]')?.focus())),
       action('Update balances', () => showBalanceUpdate(finance!, today(), commit, format, () => root.querySelector<HTMLButtonElement>('[aria-label="Update balances"]')?.focus())));
     dueSection();
     reports.refresh(busy); body.append(reports.root); budgets.refresh(busy); body.append(budgets.root);
     const filters = el('div', 'finance-filters');
     const history = el('div', 'finance-history');
-    function redraw() { page = 0; selected.clear(); renderHistory(history); }
+    function redraw() {
+      page = 0; selected.clear(); renderHistory(history);
+      for (const item of accounts.querySelectorAll<HTMLElement>('.finance-account')) item.setAttribute('aria-pressed', String(item.dataset.account === accountFilter));
+    }
     const search = el('input', 'field-input'); search.type = 'search'; search.placeholder = 'Search transactions…'; search.setAttribute('aria-label', 'Search transactions'); search.value = query; search.oninput = () => { query = search.value; redraw(); }; filters.append(search);
     function filter(label: string, values: string[], value: string, update: (value: string) => void) {
       const select = el('select', 'field-input'); select.setAttribute('aria-label', label);
@@ -284,7 +302,6 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     for (const [label, value, update] of [['From date', from, (value: string) => { from = value; }], ['Until date', until, (value: string) => { until = value; }]] as const) {
       const wrapper = el('label', 'finance-date-label', label); const input = el('input', 'field-input'); input.type = 'date'; input.value = value; input.onchange = () => { update(input.value); redraw(); }; wrapper.append(input); filters.append(wrapper);
     }
-    filters.append(action('Clear filters', () => { query = accountFilter = categoryFilter = from = until = ''; page = 0; selected.clear(); render(); }));
     body.append(filters, history, el('p', 'finance-local', `Source: ${finance.sourceName} · Saved in your workspace folder · Amounts use two decimal places · Excel backups preserve the other sheets`)); renderHistory(history);
   }
   function renderHistory(root: HTMLElement) {
@@ -298,7 +315,8 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const totalPages = Math.max(1, Math.ceil(rows.length / pageSize)); page = Math.min(page, totalPages - 1);
     const filtered = !!(needle || accountFilter || categoryFilter || from || until);
     const head = el('div', 'finance-history-heading'), title = el('div', 'finance-history-title');
-    title.append(el('h2', '', 'Transactions'), el('span', 'finance-local', `${rows.length.toLocaleString()} ${filtered ? 'matching ' : ''}entries`));
+    title.append(el('h2', '', 'Transactions'), el('span', 'finance-local', filtered ? `${rows.length.toLocaleString()} matching` : entries(rows.length)));
+    if (filtered) title.append(action('Clear filters', () => { query = accountFilter = categoryFilter = from = until = ''; page = 0; selected.clear(); render(); body.querySelector<HTMLElement>('.finance-filters input')?.focus({ preventScroll: true }); }));
     const groupLabel = el('label', 'finance-group-label', 'Group by'), group = el('select', 'field-input'); group.setAttribute('aria-label', 'Group transactions');
     for (const [value, label] of [['date', 'Date'], ['', 'No grouping']]) { const option = el('option', '', label); option.value = value; group.append(option); }
     group.value = grouping;
@@ -312,14 +330,14 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         card.append(el('span', 'finance-account-label', label), el('strong', summary[key] < 0 || key === 'outgoing' ? 'negative' : 'positive', format(summary[key]))); totals.append(card);
       }
     } catch (error) { totals.append(el('p', 'finance-error', error instanceof Error ? error.message : 'Could not calculate transaction totals.')); }
-    root.append(totals, el('p', 'finance-ledger-scope finance-local', `${filtered ? 'Filtered totals' : 'All transaction totals'} · All matching pages · Includes transfers and opening balances`));
+    root.append(totals, el('p', 'finance-ledger-scope finance-local', `${filtered ? 'Filtered totals' : 'All transaction totals'} · Includes transfers and opening balances`));
     const selection = el('div', 'finance-bulk-actions'); selection.setAttribute('aria-label', 'Transaction selection');
     const selectLabel = el('label', 'finance-bulk-toggle'), selectAll = el('input'); selectAll.type = 'checkbox'; selectAll.disabled = busy || !rows.length; selectAll.setAttribute('aria-label', 'Select all matching transactions');
     const count = rows.filter(row => selected.has(row.id)).length; selectAll.checked = !!rows.length && count === rows.length; selectAll.indeterminate = count > 0 && count < rows.length;
     selectAll.onchange = () => { if (selectAll.checked) { for (const id of transactionSelection(finance!, new Set(rows.map(row => row.id)))) selected.add(id); } else selected.clear(); renderHistory(root); root.querySelector<HTMLInputElement>('[aria-label="Select all matching transactions"]')?.focus(); };
     selectLabel.append(selectAll, document.createTextNode('Select all matching'));
     selection.append(selectLabel);
-    const selectionCount = el('span', 'finance-local', selected.size ? `${selected.size} ${selected.size === 1 ? 'entry' : 'entries'} selected` : 'Selection includes all matching pages'); selectionCount.setAttribute('role', 'status'); selection.append(selectionCount);
+    const selectionCount = el('span', 'finance-local', selected.size ? `${selected.size} ${selected.size === 1 ? 'entry' : 'entries'} selected` : ''); selectionCount.setAttribute('role', 'status'); selection.append(selectionCount);
     if (selected.size) {
       selection.append(action('Edit selected transactions', () => editTransactions(() => finance!, new Set(selected), commit, () => { selected.clear(); render(); })), action('Delete selected transactions', () => void bulkRemove(new Set(selected))), action('Clear selection', () => { selected.clear(); renderHistory(root); root.querySelector<HTMLInputElement>('[aria-label="Select all matching transactions"]')?.focus(); }));
       selection.children[2].textContent = 'Edit selected'; selection.children[3].textContent = 'Delete selected';
@@ -338,7 +356,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         tbody.dataset.date = group.date;
         const header = el('tr', 'finance-date-group'), cell = el('th'); cell.colSpan = 8; cell.scope = 'rowgroup';
         const heading = el('div', 'finance-date-heading'), title = el('span', 'finance-date-title');
-        title.append(el('strong', '', formatFinanceDate(group.date, getSettings().financeDateFormat)), el('span', 'finance-local', shown.length === group.rows.length ? `${group.rows.length.toLocaleString()} entries` : `${shown.length.toLocaleString()} of ${group.rows.length.toLocaleString()} entries shown`));
+        title.append(el('strong', '', formatFinanceDate(group.date, getSettings().financeDateFormat)), el('span', 'finance-local', shown.length === group.rows.length ? entries(group.rows.length) : `${shown.length.toLocaleString()} of ${group.rows.length.toLocaleString()} entries shown`));
         const total = el('span', 'finance-date-total');
         try { const net = summarizeTransactions(group.rows).net; total.textContent = `Net ${format(net)}${shown.length < group.rows.length ? ' · full date' : ''}`; total.classList.add(net < 0 ? 'negative' : 'positive'); }
         catch { total.textContent = 'Total exceeds supported range'; }

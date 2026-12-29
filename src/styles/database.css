@@ -30,7 +30,7 @@
 .database-cell::placeholder { color: #7c929f; }
 .database-cell:focus-visible { outline: 1px solid #adcbd870; outline-offset: -1px; background: #adcbd809; }
 .database-cell[type='date'] { min-width: 155px; }
-.database-checkbox { display: block; width: 16px; height: 16px; margin: 12px 14px; accent-color: var(--accent); }
+.database-checkbox { display: grid; width: 16px; height: 16px; margin: 12px 14px; accent-color: var(--accent); }
 .database-table th.database-spacer, .database-table td.database-spacer, .database-table .database-row-actions { width: 40px; min-width: 40px; border-right: 0; }
 .database-add-property, .database-row-remove { display: grid; place-items: center; width: 29px; height: 29px; margin: 5px; padding: 6px; border: 0; border-radius: 4px; background: transparent; color: #97b0c1; }
 .database-add-property .icon, .database-row-remove .icon { width: 15px; height: 15px; }
@@ -109,7 +109,7 @@
 .database-unscheduled p { color: #8da5b6; font-size: 12px; }
 .database-unscheduled .database-calendar-event { display: inline-block; width: auto; max-width: 220px; margin: 3px 5px 0 0; padding: 6px 10px; }
 .database-record-dialog { max-height: calc(100dvh - 48px); overflow-y: auto; }
-.database-record-checkbox { display: block; width: 18px; height: 18px; margin: 11px 0 1px; accent-color: var(--accent); }
+.database-record-checkbox { display: grid; width: 18px; height: 18px; margin: 11px 0 1px; accent-color: var(--accent); }
 .database-record-delete { margin-right: auto; }
 
 .database-toolbar { flex-wrap: wrap; gap: 8px; }

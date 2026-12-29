@@ -57,6 +57,12 @@ button { color: inherit; }
 button:disabled { cursor: default; opacity: .4; }
 button, input, select { outline: none; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:where(input[type='checkbox']) { appearance: none; display: inline-grid; place-content: center; margin: 0; vertical-align: middle; border: 1.5px solid var(--text-muted); border-radius: 4px; background: transparent; cursor: pointer; transition: background var(--motion-fast), border-color var(--motion-fast); }
+:where(input[type='checkbox']):hover:not(:disabled) { border-color: var(--accent); }
+:where(input[type='checkbox']):checked, :where(input[type='checkbox']):indeterminate { background: var(--accent); border-color: var(--accent); }
+:where(input[type='checkbox']):checked::before { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid #1b2933; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:where(input[type='checkbox']):indeterminate::before { content: ''; width: 8px; height: 2px; background: #1b2933; }
+:where(input[type='checkbox']):disabled { cursor: default; opacity: .4; }
 [hidden] { display: none !important; }
 ::selection { background: rgba(142, 184, 210, .25); color: #eef4f8; }
 ::-webkit-scrollbar { width: 6px; height: 4px; }
@@ -67,6 +73,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 
 /* Windows Contrast themes drop backgrounds and shadows, which carry every selected and focus state here. */
 @media (forced-colors: active) {
+  input[type='checkbox'] { appearance: auto; }
+  input[type='checkbox']::before { display: none; }
   .tree-row.is-active, .tab.is-active, .format-button.is-active, .search-filter[aria-pressed='true'],
   .settings-tab[aria-selected='true'], .slash-option[aria-selected='true'], .database-view-tab[aria-pressed='true'],
   .workspace-sections button[aria-pressed='true'], .database-table tr.is-selected td { outline: 2px solid Highlight; outline-offset: -2px; }

@@ -71,12 +71,12 @@ try {
   equal(JSON.stringify(previewAmounts()), JSON.stringify(['-35.00']), 'editing existing expense previews replacement without double counting'); await cancel();
   control('Repeat', transactionRow('expense-0')).click();
   equal(JSON.stringify(previewAmounts()), JSON.stringify(['-36.00']), 'repeating an expense previews an additional transaction'); await cancel();
-  control('− Expense', root).click(); input(named('amount'), '2.00', 'input');
+  control('Expense', root).click(); input(named('amount'), '2.00', 'input');
   equal(JSON.stringify(previewAmounts()), JSON.stringify(['-37.00']), 'new expense preview updates as amount is typed');
   input(named('account'), 'Savings'); equal(JSON.stringify(previewAmounts()), JSON.stringify(['3.00']), 'expense preview follows chosen account');
   input(named('amount'), 'invalid', 'input'); equal(previewAmounts().length, 0, 'invalid amount removes stale balance preview');
   equal(!!document.querySelector('dialog[open] .finance-balance-preview .finance-local')?.textContent, true, 'invalid balance preview gives a hint'); await cancel();
-  control('⇄ Transfer', root).click(); input(named('amount'), '2.00', 'input');
+  control('Transfer', root).click(); input(named('amount'), '2.00', 'input');
   equal(JSON.stringify(previewAmounts()), JSON.stringify(['-37.00', '7.00']), 'transfer preview updates both account balances');
   input(named('destination'), 'Checking'); equal(previewAmounts().length, 0, 'invalid transfer clears stale account previews'); await cancel();
   equal(disk.length, savedLogs, 'opening and canceling balance previews never changes synced logs');
@@ -208,7 +208,7 @@ try {
   equal(named('note').value, 'Keep draft', 'failed bulk edit preserves draft'); equal(state().transactions.some(row => row.note === 'Keep draft'), false, 'failed bulk edit keeps acknowledged records');
   await cancel(); failure = false; await app.reload();
   report.open = false;
-  control('+ Income', root).click(); input(named('date'), `${month}-02`); input(named('amount'), '123.45'); input(named('payee'), 'Synthetic salary'); await save();
+  control('Income', root).click(); input(named('date'), `${month}-02`); input(named('amount'), '123.45'); input(named('payee'), 'Synthetic salary'); await save();
   checkLedgerTotals('123.45', '30.00', '93.45', 'saved income updates full ledger totals');
   equal(root.querySelectorAll('.finance-date-group').length, 2, 'different dates produce separate row groups');
   equal(group(`${month}-02`).querySelectorAll('tr[data-transaction-id]').length, 1, 'newest date group contains its matching transaction');

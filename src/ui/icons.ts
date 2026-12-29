@@ -18,6 +18,8 @@ const paths = {
   bold: '<path d="M6 12h8a5 5 0 0 1 0 10H6V2h7a5 5 0 0 1 0 10"/>',
   italic: '<path d="M10 3h10M4 21h10M15 3 9 21"/>',
   code: '<path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"/>',
+  minus: '<path d="M5 12h14"/>',
+  swap: '<path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/>',
   divider: '<path d="M4 12h16"/>',
   table: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M10 9v12"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M7 15h2M13 15h2"/>',

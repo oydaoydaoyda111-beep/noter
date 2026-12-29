@@ -119,7 +119,7 @@ select option { background: #22282e; color: var(--text-primary); }
 .document { position: relative; width: 100%; max-width: var(--document-width); margin: 0 auto; }
 .document-symbol { color: #708c9b; margin-bottom: 18px; opacity: .75; }
 .document-symbol .icon { width: 29px; height: 29px; stroke-width: 1.05; }
-.note-title { display: block; width: 100%; background: none; border: 0; color: #e7ecf0; font-family: var(--font-document-display); font-size: 46px; line-height: 1.22; letter-spacing: -1.4px; font-weight: 600; padding: 0 0 16px; margin: 0 0 8px; text-overflow: ellipsis; outline: none !important; }
+.note-title { display: block; width: 100%; background: none; border: 0; color: #e7ecf0; font-family: var(--font-document-display); font-size: 46px; line-height: 1.4; letter-spacing: -1.4px; font-weight: 600; padding: 0 0 8px; margin: 0 0 8px; text-overflow: ellipsis; outline: none !important; }
 .note-title::placeholder { color: #a4aeb8; }
 .note-title:focus-visible { text-decoration: underline; text-decoration-color: #adcbd827; text-underline-offset: 8px; text-decoration-thickness: 1px; }
 .document-end { display: flex; align-items: center; justify-content: center; gap: 8px; padding-top: 52px; opacity: .4; }
@@ -179,6 +179,7 @@ mark { background: #a3c3d32e; color: #d7e6ef; border-radius: 2px; }
 .dialog-description { font-size: 13.5px; color: #9fadb9; line-height: 1.8; margin: 0 0 23px; }
 .field-label { display: block; font-size: 12px; font-weight: 500; color: #aab8c4; margin: 17px 0 0; }
 .field-input { display: block; width: 100%; height: 44px; margin-top: 7px; background: #0e151b55; border: 1px solid #b9d1e124; border-radius: 6px; padding: 0 11px; color: var(--text-primary); font-size: 14px; font-weight: 400; }
+select:is(.field-input, .setting-select, .block-select, .database-cell, .database-property-picker select) { appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa7b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px; }
 .field-input:focus { border-color: #adcedc60; outline: none; }
 .field-input::placeholder { color: #71818e; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 27px; }

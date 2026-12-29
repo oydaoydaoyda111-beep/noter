@@ -571,8 +571,9 @@ private fun TransactionRow(row: Transaction, format: (Long) -> String, compact: 
             }
         } else Monogram(row.category.ifEmpty { row.payee })
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 10.dp)) {
-            Text(row.payee.ifEmpty { row.note.ifEmpty { row.category.ifEmpty { "Transaction" } } }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val detail = listOf(listOf(row.category, row.subcategory).filter { it.isNotEmpty() }.joinToString(" / "), row.account)
+            val title = row.payee.ifEmpty { row.note.ifEmpty { row.category.ifEmpty { "Transaction" } } }
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = listOf(listOf(row.category.takeIf { it != title }.orEmpty(), row.subcategory).filter { it.isNotEmpty() }.joinToString(" / "), row.account)
                 .filter { it.isNotEmpty() }.joinToString(" · ")
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (row.payee.isNotEmpty() && row.note.isNotEmpty()) {
