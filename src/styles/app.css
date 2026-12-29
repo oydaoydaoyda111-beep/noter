@@ -335,10 +335,16 @@ select:is(.field-input, .setting-select, .block-select, .database-condition-valu
 #toggle-sidebar { flex-shrink: 0; margin-left: 8px; }
 .tabs { flex: 1; padding-left: 0; }
 .note-panel { position: relative; }
-.find-bar { position: absolute; top: 60px; right: 24px; z-index: 6; display: flex; align-items: center; gap: 2px; width: min(400px, calc(100% - 48px)); height: 44px; padding: 0 6px 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-raised); box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-color) 40%, transparent); animation: menu-in var(--motion-fast) var(--ease) both; }
-.find-bar[hidden] { display: none; }
+.find-bar { position: absolute; top: 60px; right: 24px; z-index: 6; width: min(420px, calc(100% - 48px)); padding: 0 6px 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-raised); box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-color) 40%, transparent); animation: menu-in var(--motion-fast) var(--ease) both; }
+.find-row { display: flex; align-items: center; gap: 2px; height: 44px; }
+.find-row + .find-row { border-top: 1px solid var(--border); }
+.find-row .text-button { flex-shrink: 0; height: 30px; padding: 0 9px; border-radius: 5px; }
+.find-row .text-button:hover { background: var(--surface-hover); }
+.find-row .text-button:disabled { opacity: .4; cursor: default; background: none; }
+.find-bar[hidden], .find-row[hidden] { display: none; }
+.find-more[aria-expanded='true'] { background: var(--accent-dim); }
 .find-bar:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
-.find-bar > .icon { flex-shrink: 0; width: 17px; height: 17px; margin-right: 8px; color: var(--text-muted); }
+.find-row > .icon { flex-shrink: 0; width: 17px; height: 17px; margin-right: 8px; color: var(--text-muted); }
 .find-bar input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--text-primary); font-size: 14px; }
 .find-bar input::placeholder { color: var(--text-secondary); }
 .find-count { flex-shrink: 0; margin: 0 6px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -376,7 +382,7 @@ select:is(.field-input, .setting-select, .block-select, .database-condition-valu
 .outline[hidden], .is-writing .outline { display: none; }
 @media (min-width: 901px) {
   .app-shell:not(.is-writing) .has-outline .editor-scroll { margin-right: 230px; }
-  .app-shell:not(.is-writing) .has-outline .find-bar { right: 254px; width: min(400px, calc(100% - 278px)); }
+  .app-shell:not(.is-writing) .has-outline .find-bar { right: 254px; width: min(420px, calc(100% - 278px)); }
 }
 @media (max-width: 900px) { .outline, #toggle-outline { display: none; } }
 

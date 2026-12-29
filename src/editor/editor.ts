@@ -1451,5 +1451,20 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     },
     get markdown() { return domToMarkdown(root); },
     refreshLinks: hydrateLinks,
+    /** Replaces text ranges as one undo step; returns the position after the last range. */
+    replace(ranges: Range[], text: string): Range | null {
+      if (!ranges.length) return null;
+      history.record(true);
+      const after = document.createRange();
+      // From the end, so earlier offsets in the same text stay valid.
+      for (const range of [...ranges].reverse()) {
+        const node = range.startContainer as Text, offset = range.startOffset, block = node.parentElement!.closest<HTMLElement>('p,h1,h2,h3,li,pre,td,th');
+        range.deleteContents(); node.insertData(offset, text);
+        if (range === ranges[ranges.length - 1]) after.setStart(node, offset + text.length);
+        if (block && !block.textContent && !block.querySelector('br')) (block.querySelector('code') ?? block).append(el('br'));
+      }
+      change();
+      return after;
+    },
   };
 }

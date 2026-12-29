@@ -9,7 +9,7 @@ const blocks = 'p,h1,h2,h3,h4,h5,h6,li,pre,td,th,.toggle-summary,.database-card-
 const records = '.database-card-open,.database-card-details,.database-calendar-event';
 
 /** Finds text in the open note. Matches are painted over the page, so the note itself is never changed. */
-export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTMLElement, focusEditor: () => void) {
+export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTMLElement, focusEditor: () => void, replaceRanges: (ranges: Range[], text: string) => Range | null, notify: (message: string) => void) {
   const bar = el('div', 'find-bar'); bar.hidden = true;
   bar.setAttribute('role', 'search'); bar.setAttribute('aria-label', 'Find in note');
   const input = el('input'); input.type = 'text'; input.placeholder = 'Find in note…'; input.autocomplete = 'off'; input.spellcheck = false;
@@ -17,7 +17,14 @@ export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTML
   const count = el('span', 'find-count'); count.setAttribute('role', 'status');
   const previous = button('Previous match (Shift+Enter)', 'icon-button find-previous'), next = button('Next match (Enter)', 'icon-button find-next'), dismiss = button('Close find (Esc)');
   previous.append(icon('chevron')); next.append(icon('chevron')); dismiss.append(icon('close'));
-  bar.append(icon('search'), input, count, previous, next, dismiss); panel.append(bar);
+  const row = el('div', 'find-row'), replaceRow = el('div', 'find-row'); replaceRow.hidden = true; replaceRow.id = 'find-replace';
+  const more = button('Replace (Ctrl H)', 'icon-button find-more'); more.append(icon('edit')); more.setAttribute('aria-controls', replaceRow.id); more.setAttribute('aria-expanded', 'false');
+  const replacement = el('input'); replacement.type = 'text'; replacement.placeholder = 'Replace with…'; replacement.autocomplete = 'off'; replacement.spellcheck = false;
+  replacement.setAttribute('aria-label', 'Replace with');
+  const replaceOne = button('Replace this match', 'text-button'), replaceAll = button('Replace all matches in this note', 'text-button');
+  replaceOne.textContent = 'Replace'; replaceAll.textContent = 'All';
+  row.append(icon('search'), input, count, previous, next, more, dismiss); replaceRow.append(icon('edit'), replacement, replaceOne, replaceAll);
+  bar.append(row, replaceRow); panel.append(bar);
 
   let matches: Match[] = [], current = -1, anchor = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -62,6 +69,8 @@ export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTML
     return found;
   }
 
+  // Database cells and note links keep their text elsewhere, so replacing what is shown would not change them.
+  const replaceable = (match?: Match): match is Range => match instanceof Range && !elementOf(match).closest('.database-block, .note-link');
   const elementOf = (match: Match) => match instanceof Range ? match.startContainer.parentElement! : match;
 
   function clearMarks() {
@@ -75,6 +84,7 @@ export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTML
     count.textContent = match ? `${current + 1} of ${matches.length}` : input.value.trim() ? 'No matches' : '';
     bar.classList.toggle('is-empty', !match && !!input.value.trim());
     previous.disabled = next.disabled = !match;
+    replaceOne.disabled = !replaceable(match); replaceAll.disabled = !matches.some(replaceable);
     if (!match) return;
     CSS.highlights.set('find-match', new Highlight(...matches.filter(item => item instanceof Range)));
     for (const item of matches) if (!(item instanceof Range)) item.classList.add('is-find-match');
@@ -119,6 +129,23 @@ export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTML
     current = (current + offset + matches.length) % matches.length; paint(true);
   }
 
+  function showReplace(shown: boolean) { replaceRow.hidden = !shown; more.setAttribute('aria-expanded', String(shown)); }
+
+  function replace(all: boolean) {
+    matches = collect(input.value.trim());
+    const chosen = all ? matches.filter(replaceable) : [matches[current]].filter(replaceable);
+    const after = replaceRanges(chosen, replacement.value);
+    if (!after) return;
+    matches = collect(input.value.trim());
+    // Go on after the new text, which may contain the searched word itself.
+    const next = matches.findIndex(match => {
+      const start = document.createRange(); if (match instanceof Range) start.setStart(match.startContainer, match.startOffset); else start.selectNode(match);
+      return start.compareBoundaryPoints(Range.START_TO_START, after) >= 0;
+    });
+    current = matches.length ? Math.max(0, next) : -1; paint(true);
+    if (all) notify(`Replaced ${chosen.length} ${chosen.length === 1 ? 'match' : 'matches'}. Undo in the note brings the text back.`);
+  }
+
   function open(query?: string) {
     if (bar.hidden) {
       bar.hidden = false; anchor = scroller.scrollTop;
@@ -146,12 +173,16 @@ export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTML
     if (event.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); close(true); }
     else if (event.key === 'Enter' && event.target === input) { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
+    else if (event.key === 'Enter' && event.target === replacement) { event.preventDefault(); replace(false); }
   };
+  more.onclick = () => { showReplace(replaceRow.hidden !== false); (replaceRow.hidden ? input : replacement).focus(); };
+  replaceOne.onclick = () => replace(false); replaceAll.onclick = () => replace(true);
   previous.onclick = () => step(-1); next.onclick = () => step(1); dismiss.onclick = () => close(true);
 
   return {
     /** Opens the bar with the selected text, or with the last search. */
-    focus() {
+    focus(withReplace = false) {
+      if (withReplace) showReplace(true);
       const selection = getSelection(), selected = selection?.anchorNode && root.contains(selection.anchorNode) ? selection.toString().trim() : '';
       open(selected && selected.length <= 100 && !selected.includes('\n') ? selected : undefined);
       input.focus(); input.select();

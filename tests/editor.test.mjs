@@ -19,7 +19,8 @@ async function browserConnection(browser, profile, url) {
     const endpoint = join(profile, 'DevToolsActivePort');
     for (let attempt = 0; !existsSync(endpoint) && attempt < 100; attempt++) {
       if (startupError) throw startupError;
-      if (child.exitCode !== null) throw new Error('Chromium exited before opening the test page.');
+      // Edge's launcher ends successfully while the browser itself keeps running.
+      if (child.exitCode) throw new Error('Chromium exited before opening the test page.');
       await delay(100);
     }
     const port = Number(readFileSync(endpoint, 'utf8').split('\n')[0]);
@@ -49,7 +50,10 @@ async function browserConnection(browser, profile, url) {
     return { call, async close() {
       try { await Promise.race([call('Browser.close'), delay(2000)]); }
       catch { /* Browser shutdown can close its connection before replying. */ }
-      finally { socket.close(); if (child.exitCode === null) child.kill(); await delay(200); }
+      finally { socket.close(); if (child.exitCode === null) child.kill(); await delay(200);
+        // The browser holds its profile until it has really closed.
+        for (let attempt = 0; attempt < 50; attempt++) { try { rmSync(profile, { recursive: true, force: true }); break; } catch { await delay(100); } }
+      }
     } };
   } catch (error) { socket?.close(); child.kill(); throw error; }
 }
@@ -64,7 +68,7 @@ for (const fixture of ['editor', 'finance']) test(`Chromium ${fixture} interacti
   if (!browser) { t.skip('Install Chromium/Chrome/Edge or set NOTER_TEST_BROWSER to run interaction checks.'); return; }
   const temporary = mkdtempSync(join(tmpdir(), 'noter-editor-check-'));
   const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), configFile: false,
-    cacheDir: join(temporary, 'vite'), optimizeDeps: { noDiscovery: true, include: ['highlight.js/lib/common', 'highlight.js/lib/languages/powershell'] }, logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: true },
+    cacheDir: join(temporary, 'vite'), optimizeDeps: { noDiscovery: true, include: ['highlight.js/lib/common', 'highlight.js/lib/languages/powershell'] }, logLevel: 'error', server: { watch: null, host: '127.0.0.1', port: 0, strictPort: true },
   });
   let connection;
   try {

@@ -301,7 +301,7 @@ export async function startApp(mount: HTMLElement) {
   const tree = createTree(get('file-tree'), store, { open, menu: nodeMenu, createNote, move: moveDragged });
   const tabs = createTabs(get('tabs'), store, open, () => get('new-note').focus(), commitTitle);
   const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, (id, query) => { open(id); find.show(query); }, tree.reveal);
-  const find = createFind(panel, editorRoot, scroller, () => editor.focus());
+  const find = createFind(panel, editorRoot, scroller, () => editor.focus(), editor.replace, message => notify(message));
   const quickOpen = createQuickOpen(store, open);
 
   const shell = mount.querySelector<HTMLElement>('.app-shell')!, writingButton = get<HTMLButtonElement>('writing-view');
@@ -508,7 +508,7 @@ export async function startApp(mount: HTMLElement) {
   noteMenuButton.onclick = () => {
     commitTitle();
     const note = store.activeNote; if (!note) return;
-    const bounds = noteMenuButton.getBoundingClientRect(); nodeMenu(note, bounds.right - 210, bounds.bottom + 6, noteMenuButton, [{ label: 'Find in note', icon: 'search', hint: `${mod} F`, action: find.focus }]);
+    const bounds = noteMenuButton.getBoundingClientRect(); nodeMenu(note, bounds.right - 210, bounds.bottom + 6, noteMenuButton, [{ label: 'Find in note', icon: 'search', hint: `${mod} F`, action: () => find.focus() }, { label: 'Replace in note', icon: 'edit', hint: `${mod} H`, action: () => find.focus(true) }]);
   };
   title.addEventListener('blur', () => { commitTitle(); if (store.activeNote) title.value = store.activeNote.name; });
   title.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); commitTitle(); editor.focus(); } });
@@ -517,7 +517,7 @@ export async function startApp(mount: HTMLElement) {
   // dropping undo history and edits still waiting for autosave; dropped files would replace the app.
   document.addEventListener('keydown', event => {
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
-    if (['F1', 'F3', 'F5'].includes(event.key) || (mod && ['r', 'p', 'f', 'g'].includes(event.key.toLowerCase()))) event.preventDefault();
+    if (['F1', 'F3', 'F5'].includes(event.key) || (mod && ['r', 'p', 'f', 'g', 'h'].includes(event.key.toLowerCase()))) event.preventDefault();
     // Tabs switch before the editor sees the key, because Tab also indents lists and code there.
     if (event.key !== 'Tab' || !event.ctrlKey || event.altKey || event.metaKey || document.querySelector('dialog[open]')) return;
     event.preventDefault(); event.stopPropagation(); tabs.cycle(event.shiftKey ? -1 : 1);
@@ -566,6 +566,7 @@ export async function startApp(mount: HTMLElement) {
       case 'e': if (showingFinance) { event.preventDefault(); finance.newEntry('expense'); } break;
       case 'i': if (showingFinance) { event.preventDefault(); finance.newEntry('income'); } break;
       case 't': if (event.shiftKey) { event.preventDefault(); tabs.reopen(); } else if (showingFinance) { event.preventDefault(); finance.newEntry('transfer'); } break;
+      case 'h': if (!showingFinance && store.activeNote) find.focus(true); break;
       case 'p': event.preventDefault(); quickOpen(); break;
       case '.': if (!writingButton.hidden) { event.preventDefault(); setWriting(!shell.classList.contains('is-writing')); } break;
       case '\\': event.preventDefault(); if (showingFinance) break; if (shell.classList.contains('is-writing')) { setWriting(false); toggleSidebar(false); } else toggleSidebar(!sidebarHidden); break;
