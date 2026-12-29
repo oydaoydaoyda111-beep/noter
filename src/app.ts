@@ -423,7 +423,7 @@ export async function startApp(mount: HTMLElement) {
       scroller.scrollTop = shownNoteId ? scrollPositions.get(shownNoteId) ?? 0 : 0;
       if (note) animateDocument(documentPage);
     }
-    updateStats(); renderRecent();
+    updateStats(); renderRecent(); outline.refresh();
     // Reading every note for links must not delay showing this one.
     scheduleBacklinks(30);
     if (showingFinance) document.title = 'Finance — Noter';

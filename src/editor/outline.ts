@@ -29,6 +29,8 @@ export function createOutline(panel: HTMLElement, root: HTMLElement, scroller: H
   }
 
   function render() {
+    // While Finance is shown no heading has a position; the list is made again when the note returns.
+    if (panel.hidden || !root.getClientRects().length) return;
     headings = Array.from(root.querySelectorAll<HTMLElement>('h1, h2, h3'))
       .filter(heading => !heading.closest('.database-block') && heading.getClientRects().length && heading.textContent!.replace(/\u200b/g, '').trim());
     const entries = headings.map(heading => ({ level: Number(heading.tagName[1]), text: heading.textContent!.replace(/\u200b/g, '').trim() }));
@@ -48,6 +50,7 @@ export function createOutline(panel: HTMLElement, root: HTMLElement, scroller: H
   const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(render, 150); });
   const onScroll = () => mark();
   return {
+    refresh: render,
     show(open: boolean) {
       panel.hidden = !open; observer.disconnect(); clearTimeout(timer); scroller.removeEventListener('scroll', onScroll);
       if (!open) return;

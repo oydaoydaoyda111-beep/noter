@@ -183,7 +183,7 @@ try {
   named('change-note').click(); input(named('note'), 'Transfer pair'); await save();
   equal(state().transactions.filter(row => row.transferId && row.note === 'Transfer pair').length, 2, 'transfer bulk edit keeps pair');
   control('Clear filters', root).click(); input(control('Search transactions', root), 'Transfer pair', 'input'); control('Select all matching transactions', root).click(); control('Delete selected transactions', root).click();
-  equal(document.querySelector('dialog[open] h2').textContent, 'Delete 2 selected entries?', 'bulk delete confirmation'); submit(); await new Promise(resolve => setTimeout(resolve, 350));
+  equal(document.querySelector('dialog[open] h2').textContent, 'Delete 2 selected entries?', 'bulk delete confirmation'); submit(); for (let wait = 0; wait < 100 && state().transactions.some(row => row.transferId); wait++) await new Promise(resolve => setTimeout(resolve, 50));
   equal(state().transactions.filter(row => row.transferId).length, 0, 'bulk deletion removes both transfer entries');
   equal(root.querySelector('.finance-status').textContent.startsWith('Deleted 2 entries'), true, 'deletion offers undo');
   await app.reload(); failure = true; control('Undo delete', root).click(); await pause(); equal(state().transactions.filter(row => row.transferId).length, 0, 'failed undo restores nothing');

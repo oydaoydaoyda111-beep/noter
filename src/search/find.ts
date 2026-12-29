@@ -70,7 +70,7 @@ export function createFind(panel: HTMLElement, root: HTMLElement, scroller: HTML
   }
 
   // Database cells and note links keep their text elsewhere, so replacing what is shown would not change them.
-  const replaceable = (match?: Match): match is Range => match instanceof Range && !elementOf(match).closest('.database-block, .note-link');
+  const replaceable = (match?: Match): match is Range => match instanceof Range && !elementOf(match).closest('.database-block, .note-link') && !match.cloneContents().querySelector('.note-link');
   const elementOf = (match: Match) => match instanceof Range ? match.startContainer.parentElement! : match;
 
   function clearMarks() {
