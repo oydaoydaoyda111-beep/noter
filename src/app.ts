@@ -6,6 +6,7 @@ import { createStore } from './state/workspace';
 import { backlinks, fileResolver, notePath as pathOf, noteResolver } from './state/links';
 import { applyView, storage, validateWorkspace } from './storage/storage';
 import { createEditor } from './editor/editor';
+import { createOutline } from './editor/outline';
 import { createTree } from './tree/tree';
 import { createTabs } from './tabs/tabs';
 import { createSearch } from './search/search';
@@ -59,7 +60,7 @@ export async function startApp(mount: HTMLElement) {
         <section id="note-panel" class="note-panel" role="tabpanel" aria-label="Active note">
           <div class="workspace-topline">
             <div id="breadcrumb" class="breadcrumb" aria-label="Note location"></div>
-            <div class="editor-actions"><div id="format-toolbar" class="format-toolbar" role="toolbar" aria-label="Text formatting"></div><span class="toolbar-divider"></span><button id="note-actions" class="icon-button" type="button" aria-label="Note actions" title="Note actions"></button></div>
+            <div class="editor-actions"><div id="format-toolbar" class="format-toolbar" role="toolbar" aria-label="Text formatting"></div><span class="toolbar-divider"></span><button id="toggle-outline" class="icon-button" type="button" aria-label="Outline" aria-controls="outline"></button><button id="note-actions" class="icon-button" type="button" aria-label="Note actions" title="Note actions"></button></div>
           </div>
           <div id="editor-scroll" class="editor-scroll">
             <article id="document" class="document">
@@ -69,6 +70,7 @@ export async function startApp(mount: HTMLElement) {
               <div class="document-end" aria-hidden="true"><span></span><span class="end-dot"></span><span></span></div>
             </article>
           </div>
+          <aside id="outline" class="outline" aria-label="Outline" hidden></aside>
         </section>
         <div id="workspace-empty" class="workspace-empty" hidden>
           <div class="empty-illustration" aria-hidden="true"><div class="empty-paper back"></div><div class="empty-paper front"><span></span><span></span><span></span></div></div>
@@ -346,6 +348,14 @@ export async function startApp(mount: HTMLElement) {
     setSidebar(event.key === 'Home' ? 240 : event.key === 'End' ? 480 : sidebarWidth + (event.key === 'ArrowLeft' ? -20 : 20), false); persistView();
   };
 
+  const outline = createOutline(get('outline'), editorRoot, scroller), outlineButton = get<HTMLButtonElement>('toggle-outline');
+  let outlineOpen = false;
+  function setOutline(open: boolean) {
+    outlineOpen = open; panel.classList.toggle('has-outline', open); outline.show(open);
+    outlineButton.setAttribute('aria-expanded', String(open)); window.dispatchEvent(new Event('resize'));
+  }
+  const toggleOutline = () => { setOutline(!outlineOpen); persistView(); };
+
   function updateStats() {
     const walker = document.createTreeWalker(editorRoot, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest('.database-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     const parts: string[] = [];
@@ -412,7 +422,7 @@ export async function startApp(mount: HTMLElement) {
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => {
       const { openTabs, activeNoteId, collapsedFolders } = store.workspace;
-      void saveViewState({ openTabs, activeNoteId, collapsedFolders, sidebarWidth, sidebarHidden }).catch(() => { /* Tabs still work if device preferences cannot be saved. */ });
+      void saveViewState({ openTabs, activeNoteId, collapsedFolders, sidebarWidth, sidebarHidden, outlineOpen }).catch(() => { /* Tabs still work if device preferences cannot be saved. */ });
     }, 300);
   }
 
@@ -449,6 +459,10 @@ export async function startApp(mount: HTMLElement) {
   get('shortcuts').onclick = openShortcuts;
   writingButton.append(icon('focus'));
   sidebarButton.append(icon('sidebar'));
+  outlineButton.append(icon('outline'));
+  outlineButton.title = `Outline (${mod} Shift O)`;
+  outlineButton.setAttribute('aria-keyshortcuts', `${ariaMod}+Shift+O`);
+  outlineButton.onclick = toggleOutline;
   sidebarButton.setAttribute('aria-keyshortcuts', `${ariaMod}+\\`);
   sidebarButton.onclick = () => toggleSidebar(!sidebarHidden);
   writingButton.title = `Enter writing view (${mod} .)`;
@@ -535,6 +549,7 @@ export async function startApp(mount: HTMLElement) {
       case 'p': event.preventDefault(); quickOpen(); break;
       case '.': if (!writingButton.hidden) { event.preventDefault(); setWriting(!shell.classList.contains('is-writing')); } break;
       case '\\': event.preventDefault(); if (showingFinance) break; if (shell.classList.contains('is-writing')) { setWriting(false); toggleSidebar(false); } else toggleSidebar(!sidebarHidden); break;
+      case 'o': if (event.shiftKey) { event.preventDefault(); if (!panel.hidden && !shell.classList.contains('is-writing')) toggleOutline(); } break;
       case 'n': event.preventDefault(); createNote(tree.destination); break;
       case 'w': if (store.activeNote) { event.preventDefault(); commitTitle(); void tabs.close(store.activeNote.id); } break;
     }
@@ -631,6 +646,7 @@ export async function startApp(mount: HTMLElement) {
 
   const view = await readViewState();
   setSidebar(typeof view?.sidebarWidth === 'number' ? view.sidebarWidth : 300, view?.sidebarHidden === true);
+  setOutline(view?.outlineOpen === true);
   applySettings(store.workspace.settings); tree.render(); tabs.render(); renderNote(); renderCount();
   try { const startup = store.workspace.settings.startupSection; if ((startup === 'last' ? await readLastSection() : startup) === 'finance') section(true); } catch { if (store.workspace.settings.startupSection === 'finance') section(true); }
   if (loaded.warning) { warning.textContent = loaded.warning; warning.hidden = false; }
