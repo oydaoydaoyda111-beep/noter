@@ -62,6 +62,14 @@ export function createStore(initial: Workspace) {
       if (wasActive) activate(workspace.openTabs[Math.min(index, workspace.openTabs.length - 1)] ?? null);
       emit('tabs', wasActive ? workspace.activeNoteId ?? undefined : undefined);
     },
+    /** Puts an open tab at another position among the tabs. */
+    moveTab(id: string, index: number) {
+      const from = workspace.openTabs.indexOf(id);
+      if (from < 0 || from === index) return;
+      workspace.openTabs.splice(from, 1);
+      workspace.openTabs.splice(index, 0, id);
+      emit('tabs');
+    },
     create(type: 'note' | 'folder', name: string, parentId: string | null, markdown = ''): WorkspaceNode {
       if (parentId && workspace.nodes[parentId]?.type !== 'folder') parentId = null;
       const id = crypto.randomUUID();

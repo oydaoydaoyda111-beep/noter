@@ -24,7 +24,12 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     close.append(icon('close'));
     header.append(title, close);
     form.append(header);
-    if (options.description) form.append(el('p', 'dialog-description', options.description));
+    if (options.description) {
+      const description = el('p', 'dialog-description', options.description);
+      description.id = `dialog-description-${crypto.randomUUID()}`;
+      dialog.setAttribute('aria-describedby', description.id);
+      form.append(description);
+    }
     for (const field of options.fields ?? []) {
       const label = el('label', 'field-label', field.label);
       if (field.options) {
@@ -64,6 +69,7 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     const finish = async () => {
       if (closing) return;
       closing = true;
+      form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input,select,textarea,button').forEach(control => { control.disabled = true; });
       await animateOut(dialog);
       dialog.close();
     };

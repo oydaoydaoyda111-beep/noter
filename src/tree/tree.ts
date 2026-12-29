@@ -60,6 +60,10 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
     control.dataset.id = id;
     control.setAttribute('role', 'treeitem');
     control.setAttribute('aria-level', String(depth + 1));
+    const parent = node.parentId ? store.workspace.nodes[node.parentId] : undefined;
+    const siblings = parent?.type === 'folder' ? parent.children : store.workspace.rootIds;
+    control.setAttribute('aria-posinset', String(siblings.indexOf(id) + 1));
+    control.setAttribute('aria-setsize', String(siblings.length));
     if (node.type === 'folder') {
       control.setAttribute('aria-expanded', String(!store.workspace.collapsedFolders.includes(id)));
       control.append(icon('chevron'));
@@ -99,6 +103,7 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
       if (!node.children.length) {
         const empty = button('Create a note in this folder', 'empty-folder');
         empty.textContent = 'A little space to fill';
+        empty.setAttribute('aria-label', `A little space to fill; create a note in ${node.name}`);
         empty.style.setProperty('--depth', String(depth + 1));
         empty.onclick = () => actions.createNote(id); inner.append(empty);
       }
@@ -138,7 +143,7 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
       event.preventDefault(); controls[Math.max(0, Math.min(controls.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))]?.focus();
     } else if (event.key === 'ArrowRight' && node.type === 'folder') {
       event.preventDefault();
-      if (store.workspace.collapsedFolders.includes(id)) store.toggleFolder(id); else controls[index + 1]?.focus();
+      if (store.workspace.collapsedFolders.includes(id)) store.toggleFolder(id); else if (node.children.length) controls[index + 1]?.focus();
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       if (node.type === 'folder' && !store.workspace.collapsedFolders.includes(id)) store.toggleFolder(id);
@@ -151,15 +156,20 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
   return {
     render() {
       const focusedId = (document.activeElement as HTMLElement)?.dataset.id;
+      if (store.workspace.rootIds.length) container.setAttribute('role', 'tree'); else container.removeAttribute('role');
       container.replaceChildren();
       store.workspace.rootIds.forEach(id => container.append(renderNode(id, 0)));
       if (!store.workspace.rootIds.length) {
         const empty = emptyState('A fresh beginning', 'Your first note is just one thought away.');
-        const create = button('Create a note', 'text-button'); create.textContent = 'Create your first note';
+        const create = button('Create your first note', 'text-button'); create.textContent = 'Create your first note';
         create.append(icon('arrow')); create.onclick = () => actions.createNote(null); empty.append(create); container.append(empty);
       }
       folderState();
-      if (focusedId) Array.from(container.querySelectorAll<HTMLButtonElement>('[data-id]')).find(control => control.dataset.id === focusedId)?.focus();
+      if (focusedId) {
+        const restored = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-id]')).find(control => control.dataset.id === focusedId);
+        const fallback = container.querySelector<HTMLButtonElement>('.tree-row.is-active .tree-control') ?? container.querySelector<HTMLButtonElement>('.tree-control, .text-button');
+        (restored ?? fallback)?.focus();
+      }
     },
     folderState,
     reveal,

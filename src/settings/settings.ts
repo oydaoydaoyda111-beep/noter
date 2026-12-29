@@ -28,7 +28,10 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   const side = el('div', 'settings-side'), content = el('div', 'settings-content');
   const title = el('h2', '', 'Settings'); title.id = 'settings-title';
   const close = button('Close settings', 'icon-button settings-close'); close.append(icon('close'));
-  const navigation = el('div', 'settings-navigation'); navigation.setAttribute('role', 'tablist'); navigation.setAttribute('aria-label', 'Settings sections'); navigation.setAttribute('aria-orientation', 'vertical');
+  const navigation = el('div', 'settings-navigation'); navigation.setAttribute('role', 'tablist'); navigation.setAttribute('aria-label', 'Settings sections');
+  const horizontalNavigation = matchMedia('(max-width: 640px)');
+  const updateNavigationOrientation = () => navigation.setAttribute('aria-orientation', horizontalNavigation.matches ? 'horizontal' : 'vertical');
+  updateNavigationOrientation(); horizontalNavigation.addEventListener('change', updateNavigationOrientation);
   const panels = ([['Appearance', 'palette'], ['Workspace', 'folder'], ['Finance', 'table']] as const).map(([name, symbol], index) => {
     const tab = button(name, 'settings-tab'); tab.append(icon(symbol), name); tab.setAttribute('role', 'tab'); tab.id = `settings-tab-${index}`;
     const panel = el('section', 'settings-panel'); panel.id = `settings-panel-${index}`; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
@@ -41,7 +44,10 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   panels.forEach((item, index) => {
     item.tab.onclick = () => show(index);
     item.tab.onkeydown = event => {
-      const next = ['ArrowRight', 'ArrowDown'].includes(event.key) ? (index + 1) % panels.length : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? (index + panels.length - 1) % panels.length : event.key === 'Home' ? 0 : event.key === 'End' ? panels.length - 1 : -1;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const forward = horizontalNavigation.matches ? event.key === 'ArrowRight' : event.key === 'ArrowDown';
+      const backward = horizontalNavigation.matches ? event.key === 'ArrowLeft' : event.key === 'ArrowUp';
+      const next = forward ? (index + 1) % panels.length : backward ? (index + panels.length - 1) % panels.length : event.key === 'Home' ? 0 : event.key === 'End' ? panels.length - 1 : -1;
       if (next >= 0) { event.preventDefault(); show(next, true); }
     };
   });
@@ -55,11 +61,14 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     const copy = el('div', 'setting-copy');
     const name = el('label', 'setting-label', label);
     const id = `setting-${label.toLowerCase().replace(/\s+/g, '-')}`;
+    const help = el('p', 'setting-description', description);
+    help.id = `${id}-description`;
+    const describe = (target: HTMLElement) => target.setAttribute('aria-describedby', [target.getAttribute('aria-describedby'), help.id].filter(Boolean).join(' '));
     const field = control.matches('input,select') ? control : control.querySelector<HTMLElement>('input,select');
-    if (field) { field.id = id; name.htmlFor = id; }
-    else if (control.matches('button')) control.setAttribute('aria-label', `${label}: ${control.textContent}`);
-    else { name.id = `${id}-label`; control.setAttribute('aria-labelledby', name.id); }
-    copy.append(name, el('p', 'setting-description', description)); wrapper.append(copy, control); section.append(wrapper);
+    if (field) { field.id = id; name.htmlFor = id; describe(field); }
+    else if (control.matches('button')) { control.setAttribute('aria-label', `${label}: ${control.textContent}`); describe(control); }
+    else { name.id = `${id}-label`; control.setAttribute('aria-labelledby', name.id); describe(control); }
+    copy.append(name, help); wrapper.append(copy, control); section.append(wrapper);
   }
 
   function segmentSetting<K extends keyof Settings>(key: K, label: string, description: string, options: [Settings[K], string][]) {
@@ -83,11 +92,13 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
 
   const font = el('div', 'font-control');
   const range = el('input'); range.type = 'range'; range.min = '14'; range.max = '24'; range.step = '1';
-  range.value = String(store.workspace.settings.fontSize); range.setAttribute('aria-label', 'Editor font size');
+  range.value = String(store.workspace.settings.fontSize); range.setAttribute('aria-label', 'Editor font size'); range.setAttribute('aria-valuetext', `${range.value} pixels`);
   const output = el('output', '', `${range.value}px`);
   font.append(range, output);
-  range.oninput = () => { output.value = `${range.value}px`; store.configure({ fontSize: Number(range.value) }); };
+  range.oninput = () => { output.value = `${range.value}px`; range.setAttribute('aria-valuetext', `${range.value} pixels`); document.documentElement.style.setProperty('--editor-font-size', `${range.value}px`); };
+  range.onchange = () => store.configure({ fontSize: Number(range.value) });
   row('Editor type size', 'A comfortable size for your words.', font);
+  output.htmlFor = range.id;
 
   function selectSetting<K extends keyof Settings>(key: K, label: string, description: string, options: [string, string][]) {
     const select = el('select', 'setting-select');
@@ -99,13 +110,14 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   segmentSetting('documentWidth', 'Reading width', 'A little more space, or a closer focus.', [[720, 'Narrow'], [790, 'Balanced'], [850, 'Wide']]);
   group('Interface');
   const themes = el('div', 'segment-options'); themes.setAttribute('role', 'group');
+  let themeChanged = false, themeSave = Promise.resolve();
   const pressTheme = (theme: Theme) => themes.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.theme === theme)));
   for (const [value, text] of [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']] as const) {
     const option = button(text, 'segment-option'); option.textContent = text; option.dataset.theme = value; option.setAttribute('aria-pressed', 'false');
-    option.onclick = () => { pressTheme(value); void saveTheme(value).catch(() => { /* The window has already switched; only the next start would use the old theme. */ }); };
+    option.onclick = () => { themeChanged = true; pressTheme(value); themeSave = themeSave.then(() => saveTheme(value)).catch(() => { /* The window has already switched; only the next start would use the old theme. */ }); };
     themes.append(option);
   }
-  void readTheme().then(pressTheme);
+  void readTheme().then(theme => { if (!themeChanged) pressTheme(theme); }).catch(() => { if (!themeChanged) pressTheme('dark'); });
   row('Theme', 'Bright or dark, on this computer only.', themes);
   segmentSetting('density', 'Sidebar spacing', 'Give the sidebar a little more room.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]);
   segmentSetting('accentColor', 'Accent color', 'Highlights, buttons, and selection.', [['blue', 'Soft blue'], ['green', 'Sage green'], ['purple', 'Lavender']]);
@@ -131,9 +143,17 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   };
   if (dataActions) {
     const result = el('p', 'setting-description settings-result'); result.setAttribute('role', 'status');
+    const dataControls: HTMLButtonElement[] = []; let dataBusy = false;
     const dataButton = (label: string, callback: () => Promise<void>) => {
       const control = button(label, 'button-secondary'); control.textContent = label;
-      control.onclick = async () => { control.disabled = true; try { await callback(); } catch (error) { result.textContent = String(error); } finally { control.disabled = false; } };
+      control.onclick = async () => {
+        if (dataBusy) return;
+        dataBusy = true; dataControls.forEach(item => { item.disabled = true; });
+        try { await callback(); result.textContent = ''; result.setAttribute('role', 'status'); }
+        catch (error) { result.textContent = String(error); result.setAttribute('role', 'alert'); }
+        finally { dataBusy = false; dataControls.forEach(item => { item.disabled = false; }); }
+      };
+      dataControls.push(control);
       return control;
     };
     group('Files');
@@ -179,6 +199,6 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     const bounds = dialog.getBoundingClientRect();
     if (event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) void finish();
   });
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('close', () => { horizontalNavigation.removeEventListener('change', updateNavigationOrientation); dialog.remove(); }, { once: true });
   document.body.append(dialog); dialog.showModal(); panels[0].tab.focus();
 }

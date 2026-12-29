@@ -33,7 +33,7 @@ export function createQuickOpen(store: Store, open: (id: string) => void) {
     const dialog = el('dialog', 'dialog quick-open'); dialog.setAttribute('aria-label', 'Quick open');
     const field = el('div', 'quick-open-field');
     const input = el('input'); input.type = 'text'; input.placeholder = 'Open a note…'; input.autocomplete = 'off'; input.spellcheck = false;
-    const list = el('div', 'quick-open-list'); list.id = 'quick-open-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Notes');
+    const list = el('div', 'quick-open-list'); list.id = `quick-open-list-${crypto.randomUUID()}`; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Notes');
     const empty = el('p', 'quick-open-empty'); empty.setAttribute('role', 'status');
     input.setAttribute('aria-label', 'Note name or folder'); input.setAttribute('role', 'combobox');
     input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', list.id); input.setAttribute('aria-autocomplete', 'list');
@@ -52,9 +52,10 @@ export function createQuickOpen(store: Store, open: (id: string) => void) {
 
     function render() {
       const query = input.value.trim(), word = query.split(/\s+/)[0];
-      const found = matches(query).slice(0, 50);
+      const allMatches = matches(query), found = allMatches.slice(0, 50);
       list.replaceChildren(...found.map(({ note, path }, index) => {
-        const option = el('div', 'quick-open-option'); option.id = `quick-open-${index}`; option.setAttribute('role', 'option'); option.setAttribute('aria-selected', 'false');
+        const option = el('div', 'quick-open-option'); option.id = `${list.id}-option-${index}`; option.setAttribute('role', 'option'); option.setAttribute('aria-selected', 'false');
+        if (store.workspace.activeNoteId === note.id) option.setAttribute('aria-current', 'true');
         const name = el('span', 'quick-open-name'); name.append(word ? highlight(note.name, word) : note.name);
         if (!nameEmoji(note.name)) option.append(icon('note'));
         option.append(name, el('span', 'quick-open-path', path));
@@ -63,7 +64,8 @@ export function createQuickOpen(store: Store, open: (id: string) => void) {
         return option;
       }));
       list.hidden = !found.length;
-      empty.textContent = found.length ? '' : query ? 'No notes match this name or folder.' : 'No other notes yet.';
+      input.setAttribute('aria-expanded', String(!!found.length));
+      empty.textContent = allMatches.length > found.length ? `Showing the first ${found.length} of ${allMatches.length} matches. Refine your search to narrow the results.` : found.length ? '' : query ? 'No notes match this name or folder.' : 'No other notes yet.';
       select(0);
     }
 
@@ -71,8 +73,9 @@ export function createQuickOpen(store: Store, open: (id: string) => void) {
     input.onkeydown = event => {
       const count = list.childElementCount;
       if (event.isComposing || !count) return;
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); select((selected + (event.key === 'ArrowDown' ? 1 : -1) + count) % count); }
-      if (event.key === 'Enter') { event.preventDefault(); (list.children[selected] as HTMLElement).click(); }
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault(); select(event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : (selected + (event.key === 'ArrowDown' ? 1 : -1) + count) % count);
+      } else if (event.key === 'Enter') { event.preventDefault(); (list.children[selected] as HTMLElement).click(); }
     };
     dialog.onclick = event => {
       const bounds = dialog.getBoundingClientRect();

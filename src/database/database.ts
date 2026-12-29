@@ -91,7 +91,7 @@ function propertyDialog(column?: Column, preferredType: ColumnType = 'text'): Pr
       addOptionRow(value); options.value = ''; options.setCustomValidity(''); options.focus();
     }
     addOption.onclick = appendOption;
-    options.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); appendOption(); } };
+    options.onkeydown = event => { if (event.isComposing) return; if (event.key === 'Enter') { event.preventDefault(); appendOption(); } };
     options.oninput = () => options.setCustomValidity('');
     optionEntry.append(options, addOption); optionsLabel.append(optionList, optionEntry);
     const updateOptions = () => { optionsLabel.hidden = type.value !== 'select'; if (type.value !== 'select') options.setCustomValidity(''); };
@@ -103,7 +103,12 @@ function propertyDialog(column?: Column, preferredType: ColumnType = 'text'): Pr
     actions.append(cancel, submit); form.append(nameLabel, typeLabel, optionsLabel, actions); dialog.append(form);
     let result: PropertyDraft | null = null;
     let closing = false;
-    const finish = async () => { if (closing) return; closing = true; await animateOut(dialog); dialog.close(); };
+    const finish = async () => {
+      if (closing) return;
+      closing = true;
+      form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input,select,textarea,button').forEach(control => { control.disabled = true; });
+      await animateOut(dialog); dialog.close();
+    };
     form.onsubmit = event => {
       event.preventDefault();
       const rawValues = [...optionInputs.map(input => input.value), options.value].map(value => value.trim()).filter(Boolean);
@@ -195,7 +200,12 @@ function recordDialog(data: NoteDatabase, row: Row, editing: boolean): Promise<R
     }
     const actions = el('div', 'dialog-actions');
     let result: Row | 'delete' | null = null, closing = false;
-    const finish = async () => { if (closing) return; closing = true; await animateOut(dialog); dialog.close(); };
+    const finish = async () => {
+      if (closing) return;
+      closing = true;
+      form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input,select,textarea,button').forEach(control => { control.disabled = true; });
+      await animateOut(dialog); dialog.close();
+    };
     if (editing) {
       const remove = button('Delete record', 'button-danger database-record-delete'); remove.textContent = 'Delete';
       remove.onclick = () => { result = 'delete'; void finish(); }; actions.append(remove);
@@ -392,13 +402,15 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
     sort.onchange = () => { before(true); data.sort = sort.value ? { columnId: sort.value, direction: 'asc' } : null; render(); commit(); };
     sortLabel.append(sort); viewFilters.append(sortLabel);
     if (data.sort) {
-      const direction = button('Toggle sort direction', 'database-properties-add'); direction.textContent = data.sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending';
+      const directionText = data.sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending';
+      const direction = button(`${directionText}, toggle sort direction`, 'database-properties-add'); direction.textContent = directionText;
       direction.onclick = () => { before(true); if (data.sort) data.sort.direction = data.sort.direction === 'asc' ? 'desc' : 'asc'; render(); commit(); }; viewFilters.append(direction);
     }
   }
 
   function updateSelection() {
-    for (const id of selectedRows) if (!data.rows.some(row => row.id === id)) selectedRows.delete(id);
+    const rowIds = new Set(data.rows.map(row => row.id));
+    for (const id of selectedRows) if (!rowIds.has(id)) selectedRows.delete(id);
     const rows = visibleRows(data), matching = rows.filter(row => selectedRows.has(row.id)).length;
     selectAll.checked = !!rows.length && matching === rows.length; selectAll.indeterminate = matching > 0 && matching < rows.length; selectAll.disabled = !rows.length;
     const headerCheck = head.querySelector<HTMLInputElement>('.database-record-select');
@@ -407,7 +419,8 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       control.checked = selectedRows.has(control.dataset.selectionId!);
       control.closest('[data-row-id]')?.classList.toggle('is-selected', control.checked);
     });
-    selectionCount.textContent = selectedRows.size ? `${selectedRows.size} selected` : '';
+    const selectionText = selectedRows.size ? `${selectedRows.size} selected` : '';
+    if (selectionCount.textContent !== selectionText) selectionCount.textContent = selectionText;
     // Taking the place of the filters keeps the records from moving under the pointer.
     const leaving = !selectedRows.size && selectionBar.contains(document.activeElement);
     options.hidden = !!selectedRows.size; selectionBar.hidden = !selectedRows.size;
@@ -428,7 +441,9 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       cell.colSpan = visibleColumns(data).length + 3; row.append(cell); body.append(row); return;
     }
     const shown = showAll ? rows : rows.filter((row, index) => index < shownRows || row.id === recentRow);
+    const rowNumbers = new Map(data.rows.map((row, index) => [row.id, index + 1] as const));
     for (const row of shown) {
+      const rowNumber = rowNumbers.get(row.id)!;
       const tr = el('tr'); tr.dataset.rowId = row.id;
       const selection = el('td', 'database-selection-cell');
       const checkbox = el('input', 'database-record-select'); checkbox.type = 'checkbox'; checkbox.checked = selectedRows.has(row.id);
@@ -438,7 +453,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       for (const column of visibleColumns(data)) {
         const td = el('td'); td.dataset.type = column.type;
         const field = cellField(column, row.cells[column.id]);
-        field.setAttribute('aria-label', `${column.name}, row ${data.rows.indexOf(row) + 1}`);
+        field.setAttribute('aria-label', `${column.name}, row ${rowNumber}`);
         const update = () => {
           before();
           row.cells[column.id] = fieldValue(field, column);
@@ -449,7 +464,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       }
       tr.append(el('td', 'database-spacer'));
       const rowActions = el('td', 'database-row-actions');
-      const remove = button(`Delete row ${data.rows.indexOf(row) + 1}`, 'database-row-remove'); remove.append(icon('trash'));
+      const remove = button(`Delete row ${rowNumber}`, 'database-row-remove'); remove.append(icon('trash'));
       remove.onclick = () => { before(true); data.rows.splice(data.rows.indexOf(row), 1); selectedRows.delete(row.id); renderContent(); commit(); addRow.focus(); };
       rowActions.append(remove); tr.append(rowActions); body.append(tr);
     }
@@ -530,11 +545,12 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
     const selectionCol = el('col'); selectionCol.style.width = '38px'; colgroup.append(selectionCol);
     const row = el('tr');
     const selectionHead = el('th', 'database-selection-cell'); selectionHead.scope = 'col';
-    const all = el('input', 'database-record-select'); all.type = 'checkbox'; all.setAttribute('aria-label', 'Select all table records');
+    const all = el('input', 'database-record-select'); all.type = 'checkbox'; all.setAttribute('aria-label', 'Select all matching table records');
     all.onchange = () => { visibleRows(data).forEach(item => all.checked ? selectedRows.add(item.id) : selectedRows.delete(item.id)); updateSelection(); }; selectionHead.append(all); row.append(selectionHead);
     for (const column of visibleColumns(data)) {
       const col = el('col'); col.dataset.columnId = column.id; col.style.width = `${columnWidth(data, column.id)}px`; colgroup.append(col);
       const th = el('th'); th.scope = 'col'; th.dataset.type = column.type;
+      if (data.sort?.columnId === column.id) th.setAttribute('aria-sort', data.sort.direction === 'asc' ? 'ascending' : 'descending');
       const trigger = button(`${column.name} property settings`, 'database-column'); trigger.setAttribute('aria-haspopup', 'menu');
       trigger.append(typeBadge(column.type), el('span', 'database-column-name', column.name));
       if (data.sort?.columnId === column.id) trigger.append(el('span', 'database-sort-indicator', data.sort.direction === 'asc' ? '↑' : '↓'));
@@ -549,10 +565,11 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
         const bounds = trigger.getBoundingClientRect(); showMenu(bounds.left, bounds.bottom + 5, items, trigger, 'Property actions');
       };
       const resize = el('button', 'database-column-resize'); resize.type = 'button'; resize.setAttribute('role', 'separator'); resize.setAttribute('aria-orientation', 'vertical'); resize.setAttribute('aria-label', `Resize ${column.name} column`);
-      resize.setAttribute('aria-valuemin', '100'); resize.setAttribute('aria-valuemax', '600'); resize.setAttribute('aria-valuenow', String(columnWidth(data, column.id)));
+      const width = columnWidth(data, column.id);
+      resize.setAttribute('aria-valuemin', '100'); resize.setAttribute('aria-valuemax', '600'); resize.setAttribute('aria-valuenow', String(width)); resize.setAttribute('aria-valuetext', `${width} pixels`);
       const setWidth = (width: number) => {
         const next = Math.min(600, Math.max(100, width)); activeView(data).columnWidths[column.id] = next;
-        col.style.width = `${next}px`; resize.setAttribute('aria-valuenow', String(next)); updateTableWidth();
+        col.style.width = `${next}px`; resize.setAttribute('aria-valuenow', String(next)); resize.setAttribute('aria-valuetext', `${next} pixels`); updateTableWidth();
       };
       resize.onkeydown = event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -585,7 +602,8 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
 
   function renderContent() {
     const rows = visibleRows(data);
-    count.textContent = `${rows.length}${data.filter.trim() || activeView(data).condition ? ` of ${data.rows.length}` : ''} ${rows.length === 1 ? 'record' : 'records'}`;
+    const countText = `${rows.length}${data.filter.trim() || activeView(data).condition ? ` of ${data.rows.length}` : ''} ${rows.length === 1 ? 'record' : 'records'}`;
+    if (count.textContent !== countText) count.textContent = countText;
     if (data.view === 'table') renderRows();
     else {
       const scroll = viewHost.querySelector('.database-board')?.scrollLeft ?? 0;

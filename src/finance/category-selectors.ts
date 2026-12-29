@@ -22,12 +22,13 @@ export function createCategorySelectors(initialCatalog: FinanceCategory[], initi
     categoryButton.disabled = locked;
     subcategoryButton.disabled = locked || !selection.category;
     categoryButton.setAttribute('aria-label', `Choose category, ${selection.category || 'Uncategorized'}`);
-    subcategoryButton.setAttribute('aria-label', `Choose subcategory, ${selection.subcategory || 'None'}`);
+    subcategoryButton.setAttribute('aria-label', `Choose subcategory, ${selection.subcategory || (selection.category ? 'None' : 'Choose a category first')}`);
     categoryButton.setAttribute('aria-expanded', 'false'); subcategoryButton.setAttribute('aria-expanded', 'false');
   }
   function open(mode: 'category' | 'subcategory') {
     const trigger = mode === 'category' ? categoryButton : subcategoryButton;
     const dialog = el('dialog', 'dialog finance-picker-dialog');
+    dialog.id = `category-picker-${crypto.randomUUID()}`; trigger.setAttribute('aria-controls', dialog.id);
     dialog.setAttribute('aria-label', mode === 'category' ? 'Choose category' : 'Choose subcategory');
     const header = el('div', 'dialog-header');
     const close = button('Close selector'); close.append(icon('close')); close.onclick = () => dialog.close();
@@ -48,7 +49,7 @@ export function createCategorySelectors(initialCatalog: FinanceCategory[], initi
         if (!parent) { parent = { name: choice.category, subcategories: [] }; catalog.push(parent); }
         if (choice.subcategory && !parent.subcategories.includes(choice.subcategory)) parent.subcategories.push(choice.subcategory);
       }
-      selection = { category: choice.category, subcategory: mode === 'category' && !choice.subcategory && choice.category === selection.category ? selection.subcategory : choice.subcategory };
+      selection = { category: choice.category, subcategory: mode === 'category' && !!choice.category && !choice.subcategory && choice.category === selection.category ? selection.subcategory : choice.subcategory };
       render(); dialog.close();
     }
     function highlight() {
@@ -89,7 +90,7 @@ export function createCategorySelectors(initialCatalog: FinanceCategory[], initi
         option.append(copy, el('span', 'finance-picker-check', selected ? '✓' : ''));
         option.onclick = () => choose(choice); list.append(option);
       }
-      if (!choices.length) list.append(el('p', 'finance-no-results', 'No subcategories yet. Type a name to create one.'));
+      if (!choices.length) list.append(el('p', 'finance-no-results', `No ${mode === 'category' ? 'categories' : 'subcategories'} yet. Type a name to create one.`));
       if (!query) {
         const options = Array.from(list.querySelectorAll<HTMLElement>('[role="option"]'));
         const selected = options.findIndex(option => option.getAttribute('aria-selected') === 'true');
@@ -99,11 +100,14 @@ export function createCategorySelectors(initialCatalog: FinanceCategory[], initi
     }
     search.oninput = update;
     search.onkeydown = event => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault(); active = Math.max(0, Math.min(choices.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1))); highlight();
+      if (event.isComposing) return;
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        if (choices.length) active = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : (active + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length;
+        highlight();
       } else if (event.key === 'Enter') { event.preventDefault(); if (choices[active]) choose(choices[active]); }
     };
-    dialog.addEventListener('close', () => { dialog.remove(); trigger.setAttribute('aria-expanded', 'false'); trigger.focus(); }, { once: true });
+    dialog.addEventListener('close', () => { dialog.remove(); trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls'); trigger.focus(); }, { once: true });
     document.body.append(dialog); dialog.showModal(); trigger.setAttribute('aria-expanded', 'true'); update(); search.focus();
   }
   categoryButton.onclick = () => open('category'); subcategoryButton.onclick = () => open('subcategory'); render();

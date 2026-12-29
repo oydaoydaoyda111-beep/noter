@@ -39,6 +39,8 @@ export function editTransactions(getFinance: () => Finance, ids: Set<string>, co
   let saving = false;
   form.onsubmit = async event => {
     event.preventDefault(); if (saving) return;
+    const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input,select,textarea,button'));
+    const disabledStates = controls.map(control => control.disabled);
     try {
       const patch: TransactionPatch = {};
       if (changeDate.checked) patch.date = date.value;
@@ -47,10 +49,10 @@ export function editTransactions(getFinance: () => Finance, ids: Set<string>, co
       if (changePayee.checked) patch.payee = payee.value.trim();
       if (changeNote.checked) patch.note = note.value.trim();
       const next = updateTransactions(getFinance(), selected, patch);
-      saving = true; cancel.disabled = submit.disabled = true;
-      if (await commit(next)) { done(); dialog.close(); } else error.textContent = 'Could not save. Your changes are still in this dialog; resolve the save error and try again.';
-    } catch (problem) { error.textContent = problem instanceof Error ? problem.message : 'Could not update transactions.'; }
-    finally { saving = false; cancel.disabled = submit.disabled = false; }
+      saving = true; controls.forEach(control => { control.disabled = true; }); error.textContent = 'Saving…'; error.setAttribute('role', 'status');
+      if (await commit(next)) { done(); dialog.close(); } else { error.textContent = 'Could not save. Your changes are still in this dialog; resolve the save error and try again.'; error.setAttribute('role', 'alert'); }
+    } catch (problem) { error.textContent = problem instanceof Error ? problem.message : 'Could not update transactions.'; error.setAttribute('role', 'alert'); }
+    finally { saving = false; controls.forEach((control, index) => { control.disabled = disabledStates[index]; }); }
   };
   dialog.append(form); dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
   dialog.addEventListener('close', () => { dialog.remove(); doneFocus(); }, { once: true });

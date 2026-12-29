@@ -10,10 +10,12 @@ import { createTree } from './tree/tree';
 import { createTabs } from './tabs/tabs';
 import { createSearch } from './search/search';
 import { createQuickOpen } from './search/quick';
+import { createFind } from './search/find';
 import { applySettings, openSettings } from './settings/settings';
 import { openDeletedNotes } from './settings/deleted';
 import { askDialog } from './ui/dialog';
 import { showMenu, type MenuItem } from './ui/menu';
+import { openShortcuts } from './ui/shortcuts';
 import { animateDocument } from './ui/motion';
 import { icon } from './ui/icons';
 import { el, modifierKey } from './ui/dom';
@@ -47,6 +49,7 @@ export async function startApp(mount: HTMLElement) {
         <div class="sidebar-files"><nav id="file-tree"></nav><div id="search-results" aria-label="Search results" hidden></div></div>
         <div class="sidebar-bottom">
           <button id="settings" class="settings-button" type="button"><span>Settings</span></button>
+          <button id="shortcuts" class="icon-button" type="button" title="Keyboard shortcuts (F1)" aria-label="Keyboard shortcuts" aria-keyshortcuts="F1"></button>
         </div>
       </aside>
       <main class="workspace">
@@ -101,7 +104,7 @@ export async function startApp(mount: HTMLElement) {
   }
   get('notes-section').onclick = () => section(false);
   get('finance-section').onclick = () => section(true);
-  const mod = modifierKey;
+  const mod = modifierKey, ariaMod = modifierKey === '⌘' ? 'Meta' : 'Control';
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let shownNoteId: string | null = null;
@@ -280,26 +283,29 @@ export async function startApp(mount: HTMLElement) {
     });
   }
 
-  function nodeMenu(node: WorkspaceNode, x: number, y: number, trigger: HTMLElement) {
+  function nodeMenu(node: WorkspaceNode, x: number, y: number, trigger: HTMLElement, first: MenuItem[] = []) {
     const items: MenuItem[] = node.type === 'folder'
       ? [{ label: 'New note inside', icon: 'plus', action: () => createNote(node.id) }, { label: 'New folder inside', icon: 'folderPlus', action: () => void createFolder(node.id) }]
       : [{ label: 'Open note', icon: 'note', action: () => open(node.id) }];
     items.push({ label: 'Rename', icon: 'edit', action: () => void rename(node) }, { label: 'Move to…', icon: 'folder', disabled: moveTargets(node).length < 2, action: () => void move(node) }, { label: 'Delete', icon: 'trash', action: () => void remove(node), danger: true });
-    showMenu(x, y, items, trigger);
+    showMenu(x, y, [...first, ...items], trigger);
   }
 
   const editor = createEditor(editorRoot, get('format-toolbar'), markdown => {
     if (store.activeNote) store.edit(store.activeNote.id, markdown);
   }, () => store.activeNote ? store.path(store.activeNote.id).length : 0, noteLinks);
   const tree = createTree(get('file-tree'), store, { open, menu: nodeMenu, createNote, move: moveDragged });
-  const tabs = createTabs(get('tabs'), store, open);
-  const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, open, tree.reveal);
+  const tabs = createTabs(get('tabs'), store, open, () => get('new-note').focus(), commitTitle);
+  const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, (id, query) => { open(id); find.show(query); }, tree.reveal);
+  const find = createFind(panel, editorRoot, scroller, () => editor.focus());
   const quickOpen = createQuickOpen(store, open);
 
   const shell = mount.querySelector<HTMLElement>('.app-shell')!, writingButton = get<HTMLButtonElement>('writing-view');
   function setWriting(on: boolean) {
     if (shell.classList.contains('is-writing') === on) return;
     shell.classList.toggle('is-writing', on); writingButton.setAttribute('aria-pressed', String(on));
+    writingButton.setAttribute('aria-label', on ? 'Exit writing view' : 'Enter writing view');
+    writingButton.title = `${on ? 'Exit' : 'Enter'} writing view (${mod} .)`;
     // Menus and handles placed over the page follow window resizes, and the page has just moved like one.
     window.dispatchEvent(new Event('resize'));
     if (!on) return;
@@ -319,6 +325,12 @@ export async function startApp(mount: HTMLElement) {
     else stats.textContent = `${Object.values(store.workspace.nodes).filter(node => node.type === 'note').length} notes in your workspace`;
   }
 
+  function showFolder(id: string) {
+    search.reset();
+    for (let folder: string | null = id; folder; folder = store.workspace.nodes[folder].parentId) if (store.workspace.collapsedFolders.includes(folder)) store.toggleFolder(folder);
+    get('file-tree').querySelector<HTMLElement>(`.tree-control[data-id="${CSS.escape(id)}"]`)?.focus();
+  }
+
   function renderNote() {
     const note = store.activeNote;
     writingButton.hidden = showingFinance || !note;
@@ -326,15 +338,19 @@ export async function startApp(mount: HTMLElement) {
     panel.hidden = showingFinance || !note; get('workspace-empty').hidden = showingFinance || !!note;
     get('breadcrumb').replaceChildren();
     if (note) {
-      const crumbs = ['Personal workspace', ...store.path(note.id), `${note.name}.md`];
-      crumbs.forEach((name, index) => {
-        if (index) get('breadcrumb').append(icon('chevron'));
-        get('breadcrumb').append(el('span', index === crumbs.length - 1 ? 'breadcrumb-current' : '', name));
-      });
-      if (document.activeElement !== title) title.value = note.name;
+      const crumbs: HTMLElement[] = [];
+      for (let id = note.parentId; id; id = store.workspace.nodes[id].parentId) {
+        const folder = id, crumb = el('button', 'breadcrumb-folder', store.workspace.nodes[id].name);
+        crumb.type = 'button'; crumb.title = 'Show in sidebar'; crumb.onclick = () => showFolder(folder); crumbs.unshift(crumb);
+      }
+      for (const crumb of [el('span', '', 'Personal workspace'), ...crumbs]) get('breadcrumb').append(crumb, icon('chevron'));
+      get('breadcrumb').append(el('span', 'breadcrumb-current', `${note.name}.md`));
+      // A focused title keeps what is being typed, but never the name of the note shown before.
+      if (document.activeElement !== title || shownNoteId !== note.id) title.value = note.name;
       document.title = `${note.name} — Noter`;
     } else document.title = 'Noter — a little room to think';
     if (shownNoteId !== (note?.id ?? null)) {
+      find.close();
       if (shownNoteId) scrollPositions.set(shownNoteId, scroller.scrollTop);
       editor.load(note?.id ?? null, note?.markdown);
       get('backlinks').hidden = true;
@@ -349,7 +365,9 @@ export async function startApp(mount: HTMLElement) {
   }
 
   function renderCount() {
-    get('note-count').textContent = String(Object.values(store.workspace.nodes).filter(node => node.type === 'note').length);
+    const count = Object.values(store.workspace.nodes).filter(node => node.type === 'note').length;
+    const visible = el('span', '', String(count)); visible.setAttribute('aria-hidden', 'true');
+    get('note-count').replaceChildren(el('span', 'visually-hidden', `${count} ${count === 1 ? 'note' : 'notes'}`), visible);
   }
 
   let viewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -392,19 +410,24 @@ export async function startApp(mount: HTMLElement) {
   get('expand-folders').append(icon('expandAll'));
   get('settings').prepend(icon('settings'));
   get('clear-search').append(icon('close'));
+  get('shortcuts').append(icon('help'));
+  get('shortcuts').onclick = openShortcuts;
   writingButton.append(icon('focus'));
-  writingButton.title = `Writing view (${mod} .)`;
-  writingButton.setAttribute('aria-label', 'Writing view'); writingButton.setAttribute('aria-pressed', 'false');
+  writingButton.title = `Enter writing view (${mod} .)`;
+  writingButton.setAttribute('aria-label', 'Enter writing view'); writingButton.setAttribute('aria-pressed', 'false');
   writingButton.onclick = () => setWriting(!shell.classList.contains('is-writing'));
   get('quick-open').append(icon('search'));
   get('quick-open').title = `Quick open (${mod} P)`;
   get('quick-open').setAttribute('aria-label', 'Quick open');
+  get('quick-open').setAttribute('aria-keyshortcuts', `${ariaMod}+P`);
   get('quick-open').onclick = quickOpen;
   get('note-actions').append(icon('more'));
   mount.querySelector('.search-field')!.prepend(icon('search'));
-  mount.querySelector('.search-key')!.textContent = `${mod} F`;
+  mount.querySelector('.search-key')!.textContent = `${mod} Shift F`;
+  get<HTMLInputElement>('search').setAttribute('aria-keyshortcuts', `${ariaMod}+Shift+F`);
   mount.querySelector('.new-note-key')!.textContent = `${mod} N`;
   get('new-note').onclick = () => createNote(tree.destination);
+  get('new-note').setAttribute('aria-keyshortcuts', `${ariaMod}+N`);
   get('new-folder').onclick = () => void createFolder(tree.destination);
   get('collapse-folders').onclick = () => store.setAllFolders(true);
   get('expand-folders').onclick = () => store.setAllFolders(false);
@@ -413,7 +436,7 @@ export async function startApp(mount: HTMLElement) {
   noteMenuButton.onclick = () => {
     commitTitle();
     const note = store.activeNote; if (!note) return;
-    const bounds = noteMenuButton.getBoundingClientRect(); nodeMenu(note, bounds.right - 210, bounds.bottom + 6, noteMenuButton);
+    const bounds = noteMenuButton.getBoundingClientRect(); nodeMenu(note, bounds.right - 210, bounds.bottom + 6, noteMenuButton, [{ label: 'Find in note', icon: 'search', hint: `${mod} F`, action: find.focus }]);
   };
   title.addEventListener('blur', () => { commitTitle(); if (store.activeNote) title.value = store.activeNote.name; });
   title.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); commitTitle(); editor.focus(); } });
@@ -422,7 +445,10 @@ export async function startApp(mount: HTMLElement) {
   // dropping undo history and edits still waiting for autosave; dropped files would replace the app.
   document.addEventListener('keydown', event => {
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
-    if (event.key === 'F5' || (mod && ['r', 'p'].includes(event.key.toLowerCase()))) event.preventDefault();
+    if (['F1', 'F3', 'F5'].includes(event.key) || (mod && ['r', 'p', 'f', 'g'].includes(event.key.toLowerCase()))) event.preventDefault();
+    // Tabs switch before the editor sees the key, because Tab also indents lists and code there.
+    if (event.key !== 'Tab' || !event.ctrlKey || event.altKey || event.metaKey || document.querySelector('dialog[open]')) return;
+    event.preventDefault(); event.stopPropagation(); tabs.cycle(event.shiftKey ? -1 : 1);
   }, true);
   // The browser's own context menu never appears; text fields get Noter's cut/copy/paste menu instead.
   document.addEventListener('contextmenu', event => {
@@ -452,13 +478,22 @@ export async function startApp(mount: HTMLElement) {
 
   document.addEventListener('keydown', event => {
     if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'F1') { openShortcuts(); return; }
+    if (event.key === 'F3') { if (!showingFinance && store.activeNote) find.step(event.shiftKey ? -1 : 1); return; }
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (!event.shiftKey && /^Digit[1-9]$/.test(event.code)) { event.preventDefault(); const digit = Number(event.code.slice(5)); tabs.go(digit === 9 ? -1 : digit - 1); return; }
+    if (event.shiftKey && (event.key === 'PageUp' || event.key === 'PageDown')) { event.preventDefault(); tabs.shift(event.key === 'PageUp' ? -1 : 1); return; }
     switch (event.key.toLowerCase()) {
       case 's': event.preventDefault(); commitTitle(); void saveNow().then(success => { if (success) notify('Saved to workspace folder'); }); break;
-      case 'f': event.preventDefault(); if (showingFinance) finance.focusSearch(); else { setWriting(false); search.focus(); } break;
+      case 'f':
+        if (event.shiftKey) { if (showingFinance) section(false); setWriting(false); search.focus(); }
+        else if (showingFinance) finance.focusSearch();
+        else if (store.activeNote) find.focus();
+        else search.focus();
+        break;
       case 'e': if (showingFinance) { event.preventDefault(); finance.newEntry('expense'); } break;
       case 'i': if (showingFinance) { event.preventDefault(); finance.newEntry('income'); } break;
-      case 't': if (showingFinance) { event.preventDefault(); finance.newEntry('transfer'); } break;
+      case 't': if (event.shiftKey) { event.preventDefault(); tabs.reopen(); } else if (showingFinance) { event.preventDefault(); finance.newEntry('transfer'); } break;
       case 'p': event.preventDefault(); quickOpen(); break;
       case '.': if (!writingButton.hidden) { event.preventDefault(); setWriting(!shell.classList.contains('is-writing')); } break;
       case 'n': event.preventDefault(); createNote(tree.destination); break;

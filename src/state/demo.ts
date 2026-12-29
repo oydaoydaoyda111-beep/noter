@@ -34,7 +34,7 @@ This is a **living document**. Click anywhere and start writing. Your formatting
 - **Start a thought.** Create a note with the + button, or press Ctrl / ⌘ + N.
 - **Give it a home.** Keep related notes together in folders.
 - **Follow your curiosity.** Open a few notes in tabs and move between them.
-- **Find it again.** Search every note from the sidebar with Ctrl / ⌘ + F.
+- **Find it again.** Search every note with Ctrl / ⌘ + Shift + F, or the open one with Ctrl / ⌘ + F.
 
 > You don't have to capture everything. Just the things you want to come back to.
 

@@ -42,7 +42,7 @@ mockIPC((command, args) => {
 const root = document.getElementById('finance'), pause = () => new Promise(resolve => setTimeout(resolve, 40));
 const state = () => replayFinance(parseLogs(disk, 'desktop-test').batches).data;
 function equal(actual, expected, label) { if (actual !== expected) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`); checks++; }
-function control(label, target = document) { const item = target.querySelector(`[aria-label="${label}"]`); if (!item) throw new Error(`Missing control: ${label}`); return item; }
+function control(label, target = document) { const item = target.querySelector(`[aria-label="${label}"], [aria-label^="${label}, page "]`); if (!item) throw new Error(`Missing control: ${label}`); return item; }
 function named(name, target = document.querySelector('dialog[open]')) { return target.querySelector(`[name="${name}"]`); }
 function input(control, value, event = 'change') { control.value = value; control.dispatchEvent(new Event(event, { bubbles: true })); }
 function submit() { document.querySelector('dialog[open] form').requestSubmit(); }
@@ -92,12 +92,12 @@ try {
   equal(root.querySelector('[data-transaction-id="expense-0"] input').checked, true, 'changing grouping preserves selection');
   equal(document.activeElement.getAttribute('aria-label'), 'Group transactions', 'changing grouping keeps keyboard focus');
   checkLedgerTotals('5.00', '35.00', '-30.00', 'selection and flat grouping preserve filtered totals');
-  input(control('Group transactions', root), 'date'); control('Clear selection', root).click(); control('Next', root).click();
+  input(control('Group transactions', root), 'date'); control('Clear selection', root).click(); control('Next page', root).click();
   equal(transactionRows().length, 7, 'second grouped page contains remaining transaction rows');
   equal(transactionRow('out').querySelector('.finance-running-balance').textContent, '-35.00', 'running balance includes preceding transactions across pages');
   equal(transactionRow('in').querySelector('.finance-running-balance').textContent, '5.00', 'incoming transfer shows destination account balance');
   equal(group(`${month}-01`).querySelector('.finance-date-group').textContent.includes('7 of 32 entries shown'), true, 'second grouped page describes remaining entries');
-  checkLedgerTotals('5.00', '35.00', '-30.00', 'pagination preserves complete filtered totals'); control('Previous', root).click();
+  checkLedgerTotals('5.00', '35.00', '-30.00', 'pagination preserves complete filtered totals'); control('Previous page', root).click();
   input(control('Accounts', root), 'Savings'); checkLedgerTotals('5.00', '0.00', '5.00', 'account filter includes matching side of a transfer');
   equal(root.querySelector('.finance-ledger-summary').getAttribute('aria-label'), 'Filtered transaction totals', 'active filter totals accessible name');
   control('Clear filters', root).click(); input(control('Categories', root), 'Food'); checkLedgerTotals('0.00', '30.00', '-30.00', 'category filter recalculates ledger totals');
@@ -129,7 +129,7 @@ try {
   equal(transactionRow('expense-1').querySelector('.finance-running-balance').textContent, '-2.00', 'filtered running balance includes hidden earlier transactions');
   checkLedgerTotals('0.00', '11.00', '-11.00', 'search totals cover all matching descriptions');
   equal(report.querySelector('.finance-report-total:nth-child(2) strong').textContent, '30.00', 'reports independent of ledger filters');
-  control('View month transactions', report).click();
+  control('View transactions', report).click();
   equal(control('Accounts', root).value, 'Checking', 'report drills into chosen account');
   equal(control('Search transactions', root).value, '', 'report drilldown clears ledger search');
   const dates = [...root.querySelectorAll('.finance-filters input[type="date"]')].map(item => item.value), end = new Date(`${month}-01T12:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1, 0);
@@ -139,7 +139,7 @@ try {
   equal(document.activeElement.getAttribute('aria-label'), 'Search transactions', 'drilldown focuses ledger');
   equal(report.open, true, 'report disclosure survives refresh'); equal(disk.length, savedLogs, 'reports never append to synced logs');
   control('Clear filters', root).click(); report.open = false;
-  control('Add monthly budget', root).click();
+  control('Set budget', root).click();
   input(named('amount'), '20.00'); input(named('category'), 'Food'); await save();
   equal(state().budgets[0].cents, 2000, 'budget saved to native log');
   equal(root.querySelector('.finance-budget-row').classList.contains('is-over-budget'), true, 'budget overspending excludes transfers');
@@ -154,7 +154,7 @@ try {
   input(root.querySelector('.finance-budgets input[type="month"]'), month);
 
   selectRow('expense-0'); equal(document.activeElement.dataset.transactionId, 'expense-0', 'selection preserves keyboard focus');
-  control('Next', root).click(); selectRow('expense-29');
+  control('Next page', root).click(); selectRow('expense-29');
   control('Edit selected transactions', root).click(); named('change-payee').click(); input(named('payee'), 'Updated cafe'); await save();
   equal(state().transactions.filter(row => row.payee === 'Updated cafe').length, 2, 'bulk editing across pages');
   equal(state().transactions.find(row => row.id === 'expense-0').cents, -100, 'bulk edit keeps amounts');
@@ -177,7 +177,7 @@ try {
   input(control('Search transactions', root), 'Updated', 'input'); control('Select all matching transactions', root).click();
   input(control('Search transactions', root), 'Cafe 1', 'input'); equal(root.querySelector('[aria-label="Edit selected transactions"]'), null, 'changing filters clears selection');
 
-  control('Clear filters', root).click(); input(control('Accounts', root), 'Checking'); control('Next', root).click(); selectRow('out');
+  control('Clear filters', root).click(); input(control('Accounts', root), 'Checking'); control('Next page', root).click(); selectRow('out');
   equal(root.querySelector('.finance-bulk-actions [role="status"]').textContent, '2 entries selected', 'transfer partner outside filter included');
   control('Edit selected transactions', root).click(); equal(named('change-account').disabled, true, 'transfer account edit guarded'); equal(named('change-category').disabled, true, 'transfer category edit guarded');
   named('change-note').click(); input(named('note'), 'Transfer pair'); await save();
@@ -193,7 +193,7 @@ try {
   equal(state().transactions.filter(row => row.transferId).length, 0, 'restored entries can be deleted again');
   await app.reload(); equal(state().budgets.length, 1, 'bulk deletion preserves budgets');
 
-  control('Clear filters', root).click(); control('Add monthly budget', root).click(); input(named('category'), 'Dining'); input(named('amount'), '50.00');
+  control('Clear filters', root).click(); control('Set budget', root).click(); input(named('category'), 'Dining'); input(named('amount'), '50.00');
   failure = true; submit(); await pause(); equal(document.querySelector('dialog[open] [role="alert"]').textContent.includes('draft'), true, 'failed budget save retains draft'); equal(named('amount').value, '50.00', 'failed budget save preserves value'); equal(state().budgets.length, 1, 'failed budget save keeps acknowledged state');
   await cancel(); failure = false; await app.reload();
   const literalCategory = '<img src=x onerror="window.reportInjection=true">';

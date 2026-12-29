@@ -24,6 +24,8 @@ export function createNameEmojiPicker(input: HTMLInputElement): HTMLElement {
   remove.textContent = 'Remove';
   const choices = el('div', 'name-emoji-choices');
   choices.id = `emoji-choices-${crypto.randomUUID()}`;
+  const hint = el('p', 'name-emoji-hint', 'Pick an emoji, or type your own directly in the name.'); hint.id = `emoji-hint-${crypto.randomUUID()}`;
+  input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), hint.id].filter(Boolean).join(' '));
   choices.hidden = true;
   choices.setAttribute('role', 'group');
   choices.setAttribute('aria-label', 'Choose an emoji');
@@ -72,7 +74,7 @@ export function createNameEmojiPicker(input: HTMLInputElement): HTMLElement {
   toggle.onclick = () => {
     choices.hidden = !choices.hidden;
     toggle.setAttribute('aria-expanded', String(!choices.hidden));
-    if (!choices.hidden) choices.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    if (!choices.hidden) (choices.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? choices.querySelector<HTMLButtonElement>('button'))?.focus();
   };
   remove.onclick = () => apply('');
   choices.addEventListener('keydown', event => {
@@ -87,9 +89,10 @@ export function createNameEmojiPicker(input: HTMLInputElement): HTMLElement {
     const offset = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' ? -8 : 8;
     controls[(index + offset + controls.length) % controls.length]?.focus();
   });
-  input.addEventListener('input', update);
+  wrapper.addEventListener('focusout', event => { if (!(event.relatedTarget instanceof Node) || !wrapper.contains(event.relatedTarget)) close(); });
+  input.addEventListener('input', () => { input.setCustomValidity(''); update(); });
   actions.append(toggle, remove);
-  wrapper.append(actions, choices, el('p', 'name-emoji-hint', 'Pick an emoji, or type your own directly in the name.'));
+  wrapper.append(actions, choices, hint);
   update();
   return wrapper;
 }

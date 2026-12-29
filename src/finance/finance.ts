@@ -33,6 +33,8 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
   let historyHead: HTMLElement;
   let grouping: 'date' | '' = 'date';
   const selected = new Set<string>();
+  let balanceRows: Transaction[] | undefined;
+  let runningBalances = new Map<string, number | null>();
   /** The last deletion, until the next Finance change. */
   let deleted: Transaction[] = [];
   const status = el('p', 'finance-status'); status.setAttribute('role', 'status');
@@ -46,8 +48,10 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     status.textContent = text; status.classList.toggle('is-error', error); status.classList.toggle('has-undo', deleted.length > 0);
     if (!deleted.length) return;
     status.append(action('Undo delete', () => void undoRemoval()), action('Dismiss', () => { deleted = []; message(''); }));
-    // Save errors are shown while still busy, and nothing redraws these controls afterwards.
-    for (const control of status.querySelectorAll('button')) control.disabled = false;
+    updateStatusActions();
+  }
+  function updateStatusActions() {
+    status.querySelectorAll<HTMLButtonElement>('button').forEach(control => { control.disabled = busy; });
   }
   function action(label: string, callback: () => void, primary = false) {
     const control = button(label, primary ? 'button-primary' : 'button-secondary'); control.textContent = label; control.onclick = callback; control.disabled = busy; return control;
@@ -71,7 +75,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       finance = next; deleted = []; message('Saved on this device'); return true;
     }
     catch (error) { message(error instanceof Error ? error.message : String(error), true); return false; }
-    finally { busy = false; render(); }
+    finally { busy = false; render(); updateStatusActions(); }
   }
   const entries = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'entry' : 'entries'}`;
   async function commitRemoval(next: Finance): Promise<boolean> {
@@ -107,7 +111,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       query = accountFilter = categoryFilter = from = until = '';
       message(`Imported ${next.transactions.length.toLocaleString()} transactions and ${next.accounts.length} accounts. Saved on this device.`);
     } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
-    finally { busy = false; render(); }
+    finally { busy = false; render(); updateStatusActions(); }
   }
   async function download() {
     if (!finance || busy) return;
@@ -116,11 +120,12 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     try {
       if (await writeDocument(`bank-backup-${today()}.xlsx`, await exportWorkbook(finance))) message('Excel backup exported.');
     } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
-    finally { busy = false; render(); }
+    finally { busy = false; render(); updateStatusActions(); }
   }
   function transactionDialog(kind: 'expense' | 'income' | 'transfer', existing?: Transaction, duplicate = false, rule?: Recurring, onClose?: () => void) {
     if (!finance || busy) return;
     const source = finance;
+    const returnFocus = document.activeElement as HTMLElement | null;
     if (kind === 'transfer' && !existing && source.accounts.filter(item => !item.archived).length < 2) { message('Add or restore a second account to record a transfer.', true); return; }
     const linked = existing?.transferId ? source.transactions.find(row => row.transferId === existing.transferId && row.cents < 0) : undefined;
     const original = linked ?? existing;
@@ -188,14 +193,19 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     every.addEventListener('change', updatePreview); amount.addEventListener('input', updatePreview); date.addEventListener('input', updatePreview); account.addEventListener('change', updatePreview); to?.addEventListener('change', updatePreview); updatePreview();
     const error = el('p', 'finance-error'); error.setAttribute('role', 'alert'); form.append(error);
     if (kind === 'transfer' && !rule) form.append(el('p', 'dialog-description', 'Both account entries are saved together. Editing or deleting this transfer updates both entries.'));
-    const actions = el('div', 'dialog-actions');
-    const submit = el('button', 'button-primary', rule ? 'Save recurring entry' : 'Save transaction'); submit.type = 'submit'; actions.append(action('Cancel', () => dialog.close()), submit); form.append(actions);
+    const actions = el('div', 'dialog-actions'), cancel = action('Cancel', () => dialog.close());
+    const submit = el('button', 'button-primary', rule ? 'Save recurring entry' : 'Save transaction'); submit.type = 'submit'; actions.append(cancel, submit); form.append(actions);
+    let saving = false;
     form.onsubmit = async event => {
-      event.preventDefault();
+      event.preventDefault(); if (saving) return;
+      const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input,select,textarea,button'));
+      const disabledStates = controls.map(control => control.disabled);
       try {
-        const cents = money(amount.value); if (cents <= 0) throw new Error('Enter a positive amount.');
+        let cents: number;
+        try { cents = money(amount.value); } catch (problem) { amount.focus(); throw problem; }
+        if (cents <= 0) { amount.focus(); throw new Error('Enter a positive amount.'); }
         const selected = selectors.value();
-        if (!selected.category && selected.subcategory) throw new Error('Choose a category before adding a subcategory.');
+        if (!selected.category && selected.subcategory) { selectors.root.querySelector<HTMLButtonElement>('button')?.focus(); throw new Error('Choose a category before adding a subcategory.'); }
         const row: Transaction = { id: original && !duplicate ? original.id : crypto.randomUUID(), date: date.value, cents: kind === 'income' ? cents : -cents, account: account.value, category: selected.category, subcategory: selected.subcategory, payee: payee.value.trim(), note: note.value.trim() };
         let next = rule || waits() ? { ...source } : saveTransaction(source, row, to?.value);
         if (every.value) {
@@ -205,13 +215,16 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         }
         next = registerCategory(next, row.category, row.subcategory);
         if (!rule) next.defaults = preferences.financeRememberEntries ? { account: row.account, category: kind === 'transfer' ? source.defaults?.category ?? '' : row.category } : undefined;
-        submit.disabled = true;
+        saving = true; controls.forEach(control => { control.disabled = true; }); error.textContent = 'Saving…'; error.setAttribute('role', 'status');
         if (await commit(next)) dialog.close();
-        else error.textContent = 'Could not save. Keep this dialog open and try again.';
-      } catch (problem) { error.textContent = problem instanceof Error ? problem.message : 'Could not save transaction.'; }
-      finally { submit.disabled = false; }
+        else { error.textContent = 'Could not save. Keep this dialog open and try again.'; error.setAttribute('role', 'alert'); }
+      } catch (problem) { error.textContent = problem instanceof Error ? problem.message : 'Could not save transaction.'; error.setAttribute('role', 'alert'); }
+      finally { saving = false; controls.forEach((control, index) => { control.disabled = disabledStates[index]; }); }
     };
-    dialog.append(form); document.body.append(dialog); dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, { once: true }); dialog.showModal(); amount.focus();
+    dialog.append(form); document.body.append(dialog); dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); }); dialog.addEventListener('close', () => {
+      dialog.remove(); onClose?.();
+      if (!onClose) (returnFocus?.isConnected ? returnFocus : root.querySelector<HTMLInputElement>('[aria-label="Search transactions"]'))?.focus();
+    }, { once: true }); dialog.showModal(); amount.focus();
   }
   function editRecurring(rule: Recurring, done: () => void) {
     transactionDialog(rule.kind, { id: rule.id, date: rule.next, cents: rule.kind === 'income' ? rule.cents : -rule.cents, account: rule.account, category: rule.category, subcategory: rule.subcategory, payee: rule.payee, note: rule.note }, false, rule, done);
@@ -265,7 +278,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const summary = el('div', 'finance-summary'), balance = balances(finance);
     const total = el('div', 'finance-total'), sum = [...balance.values()].reduce((sum, cents) => sum + cents, 0);
     const entry = el('div', 'finance-entry');
-    for (const [label, kind, symbol, key] of [['Expense', 'expense', 'minus', 'E'], ['Income', 'income', 'plus', 'I'], ['Transfer', 'transfer', 'swap', 'T']] as const) { const control = action(label, () => transactionDialog(kind), kind === 'expense'); control.title = `New ${kind} (${modifierKey} ${key})`; control.setAttribute('aria-keyshortcuts', `Control+${key}`); control.prepend(icon(symbol)); entry.append(control); }
+    for (const [label, kind, symbol, key] of [['Expense', 'expense', 'minus', 'E'], ['Income', 'income', 'plus', 'I'], ['Transfer', 'transfer', 'swap', 'T']] as const) { const control = action(label, () => transactionDialog(kind), kind === 'expense'); control.title = `New ${kind} (${modifierKey} ${key})`; control.setAttribute('aria-keyshortcuts', `${modifierKey === '⌘' ? 'Meta' : 'Control'}+${key}`); control.prepend(icon(symbol)); entry.append(control); }
     total.append(el('span', 'finance-account-label', 'Total balance'), el('strong', sum < 0 ? 'negative' : '', format(sum)), entry);
     const accounts = el('div', 'finance-accounts'); accounts.setAttribute('role', 'group'); accounts.setAttribute('aria-label', 'Filter transactions by account');
     for (const account of finance.accounts) {
@@ -303,23 +316,27 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     }
     filter('Accounts', finance.accounts.map(account => account.name), accountFilter, value => { accountFilter = value; });
     filter('Categories', [...new Set(finance.transactions.map(row => row.category).filter(Boolean))].sort(), categoryFilter, value => { categoryFilter = value; });
+    const dateStatus = el('span', 'finance-local'); dateStatus.setAttribute('role', 'status');
     for (const [label, value, update] of [['From date', from, (value: string) => { from = value; }], ['Until date', until, (value: string) => { until = value; }]] as const) {
-      const wrapper = el('label', 'finance-date-label', label); const input = el('input', 'field-input'); input.type = 'date'; input.value = value; input.onchange = () => { update(input.value); redraw(); }; wrapper.append(input); filters.append(wrapper);
+      const wrapper = el('label', 'finance-date-label', label); const input = el('input', 'field-input'); input.type = 'date'; input.value = value; input.onchange = () => { update(input.value); dateStatus.textContent = from && until && from > until ? 'From date is after Until date.' : ''; redraw(); }; wrapper.append(input); filters.append(wrapper);
     }
+    filters.append(dateStatus);
     body.append(history, el('p', 'finance-local', `Source: ${finance.sourceName} · Saved in your workspace folder · Amounts use two decimal places · Excel backups preserve the other sheets`)); renderHistory(list);
   }
   function renderHistory(root: HTMLElement) {
     if (!finance) return;
     root.replaceChildren();
     const needle = query.trim().toLocaleLowerCase();
-    const rows = finance.transactions.filter(row => (!accountFilter || row.account === accountFilter) && (!categoryFilter || row.category === categoryFilter) && (!from || row.date >= from) && (!until || row.date <= until) && (!needle || [row.date, formatFinanceDate(row.date, getSettings().financeDateFormat), row.account, row.category, row.subcategory, row.payee, row.note, format(row.cents)].some(value => value.toLocaleLowerCase().includes(needle)))).sort((a, b) => b.date.localeCompare(a.date));
+    const dateFormat = getSettings().financeDateFormat;
+    const rows = finance.transactions.filter(row => (!accountFilter || row.account === accountFilter) && (!categoryFilter || row.category === categoryFilter) && (!from || row.date >= from) && (!until || row.date <= until) && (!needle || [row.date, formatFinanceDate(row.date, dateFormat), row.account, row.category, row.subcategory, row.payee, row.note, format(row.cents)].some(value => value.toLocaleLowerCase().includes(needle)))).sort((a, b) => b.date.localeCompare(a.date));
     const available = new Set(finance.transactions.map(row => row.id));
     for (const id of selected) if (!available.has(id)) selected.delete(id);
     const pageSize = getSettings().financePageSize;
     const totalPages = Math.max(1, Math.ceil(rows.length / pageSize)); page = Math.min(page, totalPages - 1);
     const filtered = !!(needle || accountFilter || categoryFilter || from || until);
     const title = el('div', 'finance-history-title');
-    title.append(el('h2', '', 'Transactions'), el('span', 'finance-local', filtered ? `${rows.length.toLocaleString()} matching` : entries(rows.length)));
+    const resultCount = el('span', 'finance-local', filtered ? `${rows.length.toLocaleString()} matching` : entries(rows.length)); resultCount.setAttribute('role', 'status'); resultCount.setAttribute('aria-live', 'polite');
+    title.append(el('h2', '', 'Transactions'), resultCount);
     if (filtered) title.append(action('Clear filters', () => { query = accountFilter = categoryFilter = from = until = ''; page = 0; selected.clear(); render(); body.querySelector<HTMLElement>('.finance-filters input')?.focus({ preventScroll: true }); }));
     const groupLabel = el('label', 'finance-group-label', 'Group by'), group = el('select', 'field-input'); group.setAttribute('aria-label', 'Group transactions');
     for (const [value, label] of [['date', 'Date'], ['', 'No grouping']]) { const option = el('option', '', label); option.value = value; group.append(option); }
@@ -333,11 +350,15 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         const card = el('div', 'finance-ledger-total');
         card.append(el('span', 'finance-account-label', label), el('strong', summary[key] < 0 || key === 'outgoing' ? 'negative' : 'positive', format(summary[key]))); totals.append(card);
       }
-    } catch (error) { totals.append(el('p', 'finance-error', error instanceof Error ? error.message : 'Could not calculate transaction totals.')); }
-    const selection = el('div', 'finance-bulk-actions'); selection.setAttribute('aria-label', 'Transaction selection');
+    } catch (error) { const failure = el('p', 'finance-error', error instanceof Error ? error.message : 'Could not calculate transaction totals.'); failure.setAttribute('role', 'alert'); totals.append(failure); }
+    const selection = el('div', 'finance-bulk-actions'); selection.setAttribute('role', 'group'); selection.setAttribute('aria-label', 'Transaction selection');
     const selectLabel = el('label', 'finance-bulk-toggle'), selectAll = el('input'); selectAll.type = 'checkbox'; selectAll.disabled = busy || !rows.length; selectAll.setAttribute('aria-label', 'Select all matching transactions');
     const count = rows.filter(row => selected.has(row.id)).length; selectAll.checked = !!rows.length && count === rows.length; selectAll.indeterminate = count > 0 && count < rows.length;
-    selectAll.onchange = () => { if (selectAll.checked) { for (const id of transactionSelection(finance!, new Set(rows.map(row => row.id)))) selected.add(id); } else selected.clear(); renderHistory(root); root.querySelector<HTMLInputElement>('[aria-label="Select all matching transactions"]')?.focus(); };
+    selectAll.onchange = () => {
+      const ids = transactionSelection(finance!, new Set(rows.map(row => row.id)));
+      if (selectAll.checked) for (const id of ids) selected.add(id); else for (const id of ids) selected.delete(id);
+      renderHistory(root); root.querySelector<HTMLInputElement>('[aria-label="Select all matching transactions"]')?.focus();
+    };
     selectLabel.append(selectAll, document.createTextNode('Select all matching'));
     selection.append(selectLabel);
     const selectionCount = el('span', 'finance-local', selected.size ? `${selected.size} ${selected.size === 1 ? 'entry' : 'entries'} selected` : ''); selectionCount.setAttribute('role', 'status'); selection.append(selectionCount);
@@ -346,9 +367,15 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       selection.children[2].textContent = 'Edit selected'; selection.children[3].textContent = 'Delete selected';
     }
     const bar = el('div', 'finance-ledger-bar'); bar.append(selection, totals); root.append(bar);
-    if (!rows.length) { root.append(el('p', 'finance-no-results', 'No transactions match these filters.')); return; }
+    if (!rows.length) {
+      if (balanceRows !== finance.transactions) { balanceRows = undefined; runningBalances.clear(); }
+      const empty = el('p', 'finance-no-results', filtered ? 'No transactions match these filters.' : 'No transactions yet.'); empty.setAttribute('role', 'status'); root.append(empty); return;
+    }
     const scroll = el('div', 'finance-table-scroll'), table = el('table', 'finance-table'), thead = el('thead'), tr = el('tr');
-    const runningBalances = balancesAfterTransactions(finance.transactions);
+    if (balanceRows !== finance.transactions) {
+      balanceRows = finance.transactions;
+      runningBalances = balancesAfterTransactions(balanceRows);
+    }
     for (const title of ['Select', 'Date', 'Description', 'Account', 'Category', 'Amount', 'Balance after', 'Actions']) { const th = el('th', title === 'Amount' || title === 'Balance after' ? 'finance-amount' : '', title); th.scope = 'col'; if (title === 'Select' || title === 'Actions') th.replaceChildren(el('span', 'visually-hidden', title)); if (title === 'Balance after') th.title = 'Account balance after this entry in date order. Same-day entries follow stored ledger order. Includes transactions outside these filters.'; tr.append(th); } thead.append(tr); table.append(thead);
     const pageRows = rows.slice(page * pageSize, page * pageSize + pageSize), visible = new Set(pageRows.map(row => row.id));
     const groups = grouping ? groupTransactionsByDate(rows).filter(item => item.rows.some(row => visible.has(row.id))) : [{ date: '', rows: pageRows }];
@@ -359,7 +386,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
         tbody.dataset.date = group.date;
         const header = el('tr', 'finance-date-group'), cell = el('th'); cell.colSpan = 8; cell.scope = 'rowgroup';
         const heading = el('div', 'finance-date-heading'), title = el('span', 'finance-date-title');
-        title.append(el('strong', '', formatFinanceDate(group.date, getSettings().financeDateFormat)), el('span', 'finance-local', shown.length === group.rows.length ? entries(group.rows.length) : `${shown.length.toLocaleString()} of ${group.rows.length.toLocaleString()} entries shown`));
+        title.append(el('strong', '', formatFinanceDate(group.date, dateFormat)), el('span', 'finance-local', shown.length === group.rows.length ? entries(group.rows.length) : `${shown.length.toLocaleString()} of ${group.rows.length.toLocaleString()} entries shown`));
         const total = el('span', 'finance-date-total');
         try { const net = summarizeTransactions(group.rows).net; total.textContent = `Net ${format(net)}${shown.length < group.rows.length ? ' · full date' : ''}`; if (net > 0) total.classList.add('positive'); }
         catch { total.textContent = 'Total exceeds supported range'; }
@@ -381,16 +408,18 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       table.append(tbody);
     }
     scroll.append(table); root.append(scroll);
-    const pagination = el('div', 'finance-pagination');
-    const turnPage = (step: number, label: string) => { page += step; renderHistory(root); const control = root.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`); if (control && !control.disabled) control.focus(); else historyHead.querySelector<HTMLSelectElement>('[aria-label="Group transactions"]')?.focus(); };
-    const previous = action('Previous', () => turnPage(-1, 'Previous')), next = action('Next', () => turnPage(1, 'Next')); previous.disabled = page === 0; next.disabled = page >= totalPages - 1;
+    const pagination = el('div', 'finance-pagination'); pagination.setAttribute('role', 'group'); pagination.setAttribute('aria-label', 'Transaction pages');
+    const turnPage = (step: number, direction: 'previous' | 'next') => { page += step; renderHistory(root); const control = root.querySelector<HTMLButtonElement>(`[data-page-direction="${direction}"]`); if (control && !control.disabled) control.focus(); else historyHead.querySelector<HTMLSelectElement>('[aria-label="Group transactions"]')?.focus(); };
+    const previous = action(`Previous page, page ${page + 1} of ${totalPages}`, () => turnPage(-1, 'previous')), next = action(`Next page, page ${page + 1} of ${totalPages}`, () => turnPage(1, 'next'));
+    previous.textContent = 'Previous'; previous.dataset.pageDirection = 'previous'; previous.disabled = page === 0;
+    next.textContent = 'Next'; next.dataset.pageDirection = 'next'; next.disabled = page >= totalPages - 1;
     pagination.append(el('span', 'finance-ledger-scope', 'Totals include transfers and opening balances'), previous, el('span', '', `Page ${page + 1} of ${totalPages}`), next); root.append(pagination);
   }
   async function bulkRemove(ids: Set<string>) {
     if (!finance || busy) return;
     const count = transactionSelection(finance, ids).size;
     const confirmed = await askDialog({ title: `Delete ${count} selected ${count === 1 ? 'entry' : 'entries'}?`, description: 'Linked transfers include both account entries, even when one is outside the filter. All selected entries will be deleted and balances recalculated.', submit: 'Delete selected', danger: true });
-    try { if (confirmed && finance && await commitRemoval(removeTransactions(finance, ids))) { selected.clear(); render(); } }
+    try { if (confirmed && finance && await commitRemoval(removeTransactions(finance, ids))) { selected.clear(); render(); root.querySelector<HTMLInputElement>('[aria-label="Search transactions"]')?.focus(); } }
     catch (error) { message(error instanceof Error ? error.message : 'Could not delete selected transactions.', true); }
   }
   render();

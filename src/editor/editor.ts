@@ -74,6 +74,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     hydrateLinks();
     // Undo restores old markup, including highlights of blocks that are no longer selected.
     for (const block of root.querySelectorAll('.is-block-selected')) if (!selectedBlocks.includes(block as HTMLElement)) block.classList.remove('is-block-selected');
+    root.querySelectorAll('.is-find-open').forEach(toggle => toggle.classList.remove('is-find-open'));
     const markdown = domToMarkdown(root);
     root.classList.toggle('is-empty', !markdown);
     onChange(markdown);
@@ -1145,13 +1146,26 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
 
   // Row and column controls appear above the table that holds the caret.
   const tableTools = el('div', 'table-tools'); tableTools.hidden = true;
-  tableTools.setAttribute('role', 'toolbar'); tableTools.setAttribute('aria-label', 'Table');
+  tableTools.setAttribute('role', 'toolbar'); tableTools.setAttribute('aria-label', 'Table'); tableTools.setAttribute('aria-orientation', 'horizontal');
   for (const [action, label] of [['row', '+ Row'], ['column', '+ Column'], ['delete-row', '− Row'], ['delete-column', '− Column']] as const) {
     const control = button(label.replace('+', 'Add').replace('−', 'Delete'), 'table-tool'); control.textContent = label;
     control.addEventListener('mousedown', event => event.preventDefault());
     control.onclick = () => { restoreSelection(); const cell = currentBlock(root)?.closest<HTMLElement>('td,th'); if (cell) tableEdit(cell, action); };
+    control.tabIndex = tableTools.childElementCount ? -1 : 0;
     tableTools.append(control);
   }
+  tableTools.addEventListener('focusin', event => {
+    tableTools.querySelectorAll<HTMLButtonElement>('.table-tool').forEach(control => { control.tabIndex = control === event.target ? 0 : -1; });
+  });
+  tableTools.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const controls = Array.from(tableTools.querySelectorAll<HTMLButtonElement>('.table-tool'));
+    const index = controls.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + controls.length) % controls.length;
+    controls[next]?.focus();
+  });
   codeLayer.append(tableTools);
   function positionTableTools() {
     const table = currentBlock(root)?.closest('table');

@@ -40,11 +40,18 @@ export function kanbanView(data: NoteDatabase, rows: Row[], actions: ViewActions
   if (!column) return missingProperty('select', actions);
   const board = el('div', 'database-board');
   const groups = [...new Set(['', ...column.options, ...data.rows.map(row => String(row.cells[column.id] ?? ''))])];
+  const rowsByGroup = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = String(row.cells[column.id] ?? ''), members = rowsByGroup.get(group) ?? [];
+    members.push(row); rowsByGroup.set(group, members);
+  }
+  const primary = data.columns.find(item => item.type === 'text') ?? data.columns[0];
+  const detailColumns = visibleColumns(data).filter(item => item.id !== column.id && item.id !== primary.id).slice(0, 3);
   let dragged: Row | null = null;
   for (const group of groups) {
     const lane = el('section', 'database-lane'); lane.dataset.lane = group; lane.style.setProperty('--lane-color', optionPalette[optionColor(column, group)]);
     lane.setAttribute('aria-label', `${group || 'Unassigned'} lane`);
-    const members = rows.filter(row => String(row.cells[column.id] ?? '') === group);
+    const members = rowsByGroup.get(group) ?? [];
     const header = el('div', 'database-lane-header');
     header.append(el('span', 'database-lane-dot'), el('h3', '', group || 'Unassigned'), el('span', 'database-lane-count', String(members.length)));
     const add = button(`Add record to ${group || 'Unassigned'}`, 'database-lane-add'); add.append(icon('plus'));
@@ -57,8 +64,7 @@ export function kanbanView(data: NoteDatabase, rows: Row[], actions: ViewActions
       edit.textContent = recordTitle(data, row); edit.onclick = () => actions.editRow(row);
       const cardHeader = el('div', 'database-card-header'); cardHeader.append(recordSelection(data, row, actions), edit); card.append(cardHeader); card.classList.toggle('is-selected', actions.selectedRows.has(row.id));
       const details = el('div', 'database-card-details');
-      const primary = data.columns.find(item => item.type === 'text') ?? data.columns[0];
-      for (const property of visibleColumns(data).filter(item => item.id !== column.id && item.id !== primary.id).slice(0, 3)) {
+      for (const property of detailColumns) {
         const value = row.cells[property.id];
         if (value === '' || value === null || value === false) continue;
         const detail = el('span', '', property.type === 'checkbox' ? `✓ ${property.name}` : String(value));
@@ -104,10 +110,10 @@ export function calendarView(data: NoteDatabase, rows: Row[], actions: ViewActio
   const month = new Date(`${data.calendarMonth}-01T12:00:00`);
   const navigation = el('div', 'database-calendar-nav');
   const label = el('h3', '', month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }));
-  const controls = el('div', 'database-calendar-controls');
+  const controls = el('div', 'database-calendar-controls'); controls.setAttribute('role', 'group'); controls.setAttribute('aria-label', 'Calendar navigation');
   const previous = button('Previous month', 'database-month-arrow'); previous.append(icon('chevron')); previous.classList.add('is-previous');
   const next = button('Next month', 'database-month-arrow'); next.append(icon('chevron'));
-  const today = button('Go to current month', 'database-today'); today.textContent = 'Today';
+  const today = button('Today', 'database-today'); today.textContent = 'Today';
   previous.dataset.monthControl = 'previous'; next.dataset.monthControl = 'next'; today.dataset.monthControl = 'today';
   const shift = (amount: number) => {
     const date = new Date(month); date.setMonth(date.getMonth() + amount);
@@ -118,7 +124,7 @@ export function calendarView(data: NoteDatabase, rows: Row[], actions: ViewActio
   controls.append(today, previous, next); navigation.append(label, controls); calendar.append(navigation);
   const wrapper = el('div', 'database-calendar-scroll');
   const weekdays = el('div', 'database-weekdays'); weekdays.setAttribute('aria-hidden', 'true');
-  for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) weekdays.append(el('span', '', day));
+  for (let index = 0; index < 7; index++) weekdays.append(el('span', '', new Date(2024, 0, index + 1).toLocaleDateString(undefined, { weekday: 'short' })));
   const grid = el('div', 'database-calendar-grid');
   const start = new Date(month); start.setDate(1 - (month.getDay() + 6) % 7);
   const todayKey = dateKey(new Date());
@@ -128,15 +134,17 @@ export function calendarView(data: NoteDatabase, rows: Row[], actions: ViewActio
     const date = new Date(start); date.setDate(start.getDate() + index);
     const key = dateKey(date);
     const day = el('section', 'database-calendar-day');
+    day.setAttribute('role', 'group');
     if (monthKey(date) !== data.calendarMonth) day.classList.add('is-outside-month');
-    if (key === todayKey) day.classList.add('is-today');
-    day.setAttribute('aria-label', date.toLocaleDateString(undefined, { dateStyle: 'full' }));
+    if (key === todayKey) { day.classList.add('is-today'); day.setAttribute('aria-current', 'date'); }
+    const fullDate = date.toLocaleDateString(undefined, { dateStyle: 'full' });
+    day.setAttribute('aria-label', fullDate);
     const header = el('div', 'database-day-header'); header.append(el('span', 'database-day-number', String(date.getDate())));
-    const add = button(`Add record on ${key}`, 'database-day-add'); add.append(icon('plus'));
+    const add = button(`Add record on ${fullDate}`, 'database-day-add'); add.append(icon('plus'));
     add.disabled = date.getFullYear() < 1 || date.getFullYear() > 9999;
     add.onclick = () => actions.addRow({ [column.id]: key }); header.append(add); day.append(header);
     for (const row of byDate.get(key) ?? []) {
-      const event = button(`Edit ${recordTitle(data, row)} on ${key}`, 'database-calendar-event'); event.textContent = recordTitle(data, row);
+      const title = recordTitle(data, row), event = button(`Edit ${title} on ${key}`, 'database-calendar-event'); event.textContent = title;
       event.onclick = () => actions.editRow(row);
       const record = el('div', 'database-calendar-record'); record.dataset.rowId = row.id; record.classList.toggle('is-selected', actions.selectedRows.has(row.id));
       record.append(recordSelection(data, row, actions), event); day.append(record);
@@ -145,7 +153,7 @@ export function calendarView(data: NoteDatabase, rows: Row[], actions: ViewActio
   }
   wrapper.append(weekdays, grid); calendar.append(wrapper);
   const undated = byDate.get('') ?? [];
-  const unscheduled = el('div', 'database-unscheduled');
+  const unscheduled = el('div', 'database-unscheduled'); unscheduled.setAttribute('role', 'group'); unscheduled.setAttribute('aria-label', 'Records without a date');
   const unscheduledHeader = el('div', 'database-unscheduled-header');
   unscheduledHeader.append(el('span', '', 'Without a date'), el('span', 'database-lane-count', String(undated.length)));
   unscheduled.append(unscheduledHeader);

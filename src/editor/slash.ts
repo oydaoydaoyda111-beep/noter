@@ -21,9 +21,11 @@ const commands = [
 export function createSlashMenu(root: HTMLElement, onSelect: (style: typeof commands[number]['style'], range: Range) => void, enabled: () => boolean) {
   const menu = el('div', 'slash-menu');
   const list = el('div', 'slash-options');
+  const empty = el('p', 'slash-empty'); empty.setAttribute('role', 'status');
   const caption = el('div', 'slash-caption', 'Insert a block');
   menu.append(caption, list, el('div', 'slash-footer', '↑ ↓ Navigate   ·   ↵ Insert   ·   Esc Close'));
-  list.id = 'slash-options'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Insert a block');
+  menu.insertBefore(empty, menu.lastElementChild);
+  list.id = `slash-options-${crypto.randomUUID()}`; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Insert a block');
   menu.hidden = true; document.body.append(menu);
   let frame = 0;
   let active = 0;
@@ -38,6 +40,7 @@ export function createSlashMenu(root: HTMLElement, onSelect: (style: typeof comm
     const block = currentBlock(root);
     if (!range?.collapsed || !block || block.tagName !== 'P' || block.closest('pre')) return null;
     const before = textBeforeCaret(block, range).replace(/\u200b/g, '');
+    if (before.includes('[[')) return null;
     const match = before.match(/^\/([^\n/]{0,40})$/);
     if (!match || before !== block.textContent?.replace(/\u200b/g, '')) return null;
     const prefix = range.cloneRange(); prefix.setStart(block, 0);
@@ -46,7 +49,9 @@ export function createSlashMenu(root: HTMLElement, onSelect: (style: typeof comm
 
   function hide() {
     menu.hidden = true;
-    root.removeAttribute('aria-controls'); root.removeAttribute('aria-activedescendant'); root.removeAttribute('aria-expanded');
+    if (root.getAttribute('aria-controls') === list.id) {
+      root.removeAttribute('aria-controls'); root.removeAttribute('aria-activedescendant'); root.removeAttribute('aria-expanded');
+    }
     queryText = null; queryBlock = null;
   }
 
@@ -73,16 +78,16 @@ export function createSlashMenu(root: HTMLElement, onSelect: (style: typeof comm
       queryText = current.text; queryBlock = current.block; active = 0;
       matches = commands.filter(command => `${command.name} ${command.keywords}`.toLowerCase().includes(current.text));
       list.replaceChildren();
+      empty.hidden = !!matches.length; empty.textContent = 'No matching blocks. Try “heading” or “code”.';
       matches.forEach((command, index) => {
         const option = button(command.name, 'slash-option'); option.tabIndex = -1;
-        option.id = `slash-option-${index}`; option.setAttribute('role', 'option');
+        option.id = `${list.id}-option-${index}`; option.setAttribute('role', 'option');
         const copy = el('span', 'slash-option-copy'); copy.append(el('span', 'slash-option-name', command.name), el('span', 'slash-option-hint', command.hint));
         option.append(el('span', 'slash-badge', command.badge), copy);
         option.addEventListener('mousedown', event => event.preventDefault());
         option.onmouseenter = () => { active = index; markActive(); };
         option.onclick = () => pick(index); list.append(option);
       });
-      if (!matches.length) list.append(el('p', 'slash-empty', 'No matching blocks. Try “heading” or “code”.'));
     }
     menu.hidden = false;
     root.setAttribute('aria-controls', list.id); root.setAttribute('aria-expanded', 'true');
@@ -136,8 +141,8 @@ export function createSlashMenu(root: HTMLElement, onSelect: (style: typeof comm
         if (current) dismissed = { text: current.text, block: current.block };
         hide(); event.preventDefault(); return true;
       }
-      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && matches.length) {
-        active = (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && matches.length) {
+        active = event.key === 'Home' ? 0 : event.key === 'End' ? matches.length - 1 : (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
         markActive(); event.preventDefault(); return true;
       }
       if (event.key === 'Enter' && !event.shiftKey && matches.length) {

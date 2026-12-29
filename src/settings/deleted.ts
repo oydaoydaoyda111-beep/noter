@@ -11,19 +11,25 @@ export function openDeletedNotes(notes: DeletedNote[], restore: (note: DeletedNo
   const title = el('h2', '', 'Recently deleted'); title.id = 'deleted-title';
   const close = button('Close recently deleted'); close.append(icon('close')); header.append(title, close);
   const status = el('p', 'setting-description'); status.setAttribute('role', 'status');
-  const list = el('div');
-  const showEmpty = () => { if (!list.childElementCount) list.append(el('p', 'setting-description', 'No deleted notes to restore.')); };
+  const list = el('div'); list.setAttribute('role', 'list'); list.setAttribute('aria-label', 'Deleted notes');
+  const showEmpty = () => { if (!list.childElementCount) { const empty = el('p', 'setting-description', 'No deleted notes to restore.'); empty.setAttribute('role', 'listitem'); empty.setAttribute('aria-live', 'polite'); list.append(empty); } };
   for (const note of notes) {
     const folder = note.path.split('/').slice(0, -1).join(' / ');
     const place = !folder ? 'Top level' : note.parentId ? folder : `${folder} (folder deleted, restores to the top level)`;
     const row = el('div', 'setting-row');
+    row.setAttribute('role', 'listitem');
     const copy = el('div', 'setting-copy');
     copy.append(el('div', 'setting-label', note.name), el('p', 'setting-description', `${place} · ${new Date(note.deletedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`));
     const action = button(`Restore ${note.name}`, 'button-secondary'); action.textContent = 'Restore';
     action.onclick = () => {
-      status.textContent = `Restored to ${restore(note)}.`;
-      const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector('button') ?? close;
-      row.remove(); showEmpty(); next.focus();
+      try {
+        status.textContent = `Restored to ${restore(note)}.`; status.setAttribute('role', 'status');
+        const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector('button') ?? close;
+        row.remove(); showEmpty(); next.focus();
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : 'Could not restore this note.';
+        status.setAttribute('role', 'alert');
+      }
     };
     row.append(copy, action); list.append(row);
   }
