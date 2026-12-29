@@ -51,7 +51,7 @@ export async function startApp(mount: HTMLElement) {
         </div>
       </aside>
       <main class="workspace">
-        <div class="tab-bar"><div id="tabs" class="tabs"></div><div class="tab-bar-end"><span class="workspace-label">YOUR SPACE, IN FOCUS</span></div></div>
+        <div class="tab-bar"><div id="tabs" class="tabs"></div></div>
         <section id="finance-panel" class="finance-panel" aria-label="Finance workspace" hidden></section>
         <section id="note-panel" class="note-panel" role="tabpanel" aria-label="Active note">
           <div class="workspace-topline">

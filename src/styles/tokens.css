@@ -63,6 +63,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 :where(input[type='checkbox']):checked::before { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid #1b2933; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 :where(input[type='checkbox']):indeterminate::before { content: ''; width: 8px; height: 2px; background: #1b2933; }
 :where(input[type='checkbox']):disabled { cursor: default; opacity: .4; }
+progress { appearance: none; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--border-strong); color: var(--accent); vertical-align: middle; }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: currentColor; border-radius: 3px; }
 [hidden] { display: none !important; }
 ::selection { background: rgba(142, 184, 210, .25); color: #eef4f8; }
 ::-webkit-scrollbar { width: 6px; height: 4px; }

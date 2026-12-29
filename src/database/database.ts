@@ -9,7 +9,11 @@ import { calendarView, kanbanView, recordTitle, type ViewActions } from './views
 const bound = new WeakSet<HTMLElement>();
 // Laying out every record of a very long table or lane makes opening and typing slow.
 const shownRows = 100, shownCards = 50;
-const badges: Record<ColumnType, string> = { text: 'T', number: '#', select: '⌄', date: '◷', checkbox: '✓' };
+function typeBadge(type: ColumnType) {
+  const badge = el('span', 'database-type-badge');
+  badge.append(type === 'text' ? 'T' : type === 'number' ? '#' : icon(type === 'select' ? 'chevron' : type === 'date' ? 'calendar' : 'check'));
+  badge.dataset.type = type; return badge;
+}
 
 interface PropertyDraft extends Omit<Column, 'id'> { optionRenames: Record<string, string>; }
 
@@ -223,7 +227,6 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   const title = el('input', 'database-title'); title.value = data.title; title.placeholder = 'Untitled database'; title.maxLength = 120; title.setAttribute('aria-label', 'Database title');
   title.oninput = () => { before(); data.title = title.value; commit(); };
   const more = button('Database actions'); more.append(icon('more'));
-  header.append(icon('table'), title, more);
   const tabs = el('div', 'database-view-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'View layout');
   const viewButtons = new Map<DatabaseView, HTMLButtonElement>();
   for (const view of ['table', 'kanban', 'calendar'] as const) {
@@ -239,7 +242,8 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   const addView = button('Create saved view', 'database-properties-add'); addView.append(icon('plus'), el('span', '', 'New view'));
   const renameView = button('Rename saved view', 'database-config-edit'); renameView.append(icon('edit'));
   const deleteView = button('Delete saved view', 'database-property-delete'); deleteView.append(icon('trash'));
-  savedViews.append(viewLabel, addView, renameView, deleteView);
+  savedViews.append(viewLabel, renameView, deleteView, addView);
+  header.append(icon('table'), title, savedViews, more);
   viewSelect.onchange = () => { before(true); selectedRows.clear(); switchView(data, viewSelect.value); render(); commit(); viewSelect.focus(); };
   addView.onclick = async () => {
     const result = await askDialog({ title: 'Create a saved view', description: 'Start with the current layout, filters, sorting, and columns. Changes to this view will be saved automatically.', fields: [{ name: 'name', label: 'View name', placeholder: 'All tasks, This week, Completed…' }], submit: 'Create view' });
@@ -260,7 +264,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
     const result = await askDialog({ title: `Delete “${view.name}” view?`, description: 'This removes only the view settings. All records and properties stay in the database.', submit: 'Delete view', danger: true });
     if (!result || !block.isConnected || data.views.length <= 1) return;
     before(true); switchView(data, data.views.find(item => item.id !== view.id)!.id); data.views = data.views.filter(item => item.id !== view.id);
-    selectedRows.clear(); render(); commit(); viewSelect.focus();
+    selectedRows.clear(); render(); commit(); (data.views.length > 1 ? viewSelect : addView).focus();
   };
   const viewFilters = el('div', 'database-saved-filters');
   const selectionBar = el('div', 'database-selection-bar');
@@ -271,7 +275,9 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   const bulkDuplicate = button('Duplicate selected records', 'database-properties-add'); bulkDuplicate.textContent = 'Duplicate';
   const bulkDelete = button('Delete selected records', 'database-bulk-delete'); bulkDelete.textContent = 'Delete';
   const clearSelection = button('Clear record selection', 'database-config-edit'); clearSelection.append(icon('close'));
-  clearSelection.onclick = () => { selectedRows.clear(); updateSelection(); selectAll.focus(); };
+  // The selection bar disappears with the last selected record.
+  const leaveSelection = () => { ((data.view === 'table' && head.querySelector<HTMLElement>('.database-record-select:not(:disabled)')) || viewButtons.get(data.view))?.focus({ preventScroll: true }); };
+  clearSelection.onclick = () => { selectedRows.clear(); updateSelection(); leaveSelection(); };
   bulkDuplicate.onclick = () => { before(true); const copies = duplicateRows(data, selectedRows); selectedRows.clear(); copies.forEach(row => selectedRows.add(row.id)); renderContent(); commit(); bulkDuplicate.focus(); };
   bulkEdit.onclick = () => void editSelectedRecords();
   bulkDelete.onclick = async () => {
@@ -279,7 +285,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
     if (!ids.size) return;
     const result = await askDialog({ title: `Delete ${ids.size} selected ${ids.size === 1 ? 'record' : 'records'}?`, description: 'The selected records will be removed from this database. You can undo this change in the editor.', submit: 'Delete records', danger: true });
     if (!result || !block.isConnected) return;
-    before(true); removeRows(data, ids); selectedRows.clear(); renderContent(); commit(); selectAll.focus();
+    before(true); removeRows(data, ids); selectedRows.clear(); renderContent(); commit(); leaveSelection();
   };
   selectionBar.append(selectAll, selectionCount, bulkEdit, bulkDuplicate, bulkDelete, clearSelection);
   const toolbar = el('div', 'database-toolbar');
@@ -319,7 +325,9 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   const footer = el('div', 'database-footer');
   const addRow = button('Add database row', 'database-add-row'); addRow.append(icon('plus'), el('span', '', 'New row'));
   const count = el('span', 'database-row-count'); count.setAttribute('aria-live', 'polite'); footer.append(addRow, count);
-  block.append(header, savedViews, tabs, toolbar, viewFilters, selectionBar, propertiesPanel, configuration, wrapper, viewHost, footer);
+  const controls = el('div', 'database-controls'); controls.append(tabs, toolbar);
+  const options = el('div', 'database-options'); options.append(viewFilters, configuration);
+  block.append(header, controls, options, selectionBar, propertiesPanel, wrapper, viewHost, footer);
 
   const actions: ViewActions = {
     selectedRows,
@@ -355,7 +363,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   function renderSavedViews() {
     viewSelect.replaceChildren();
     data.views.forEach(view => { const option = el('option', '', view.name); option.value = view.id; viewSelect.append(option); });
-    viewSelect.value = data.activeViewId; deleteView.disabled = data.views.length <= 1;
+    viewSelect.value = data.activeViewId; viewLabel.hidden = renameView.hidden = deleteView.hidden = data.views.length <= 1;
   }
 
   function renderViewFilters() {
@@ -399,8 +407,11 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       control.checked = selectedRows.has(control.dataset.selectionId!);
       control.closest('[data-row-id]')?.classList.toggle('is-selected', control.checked);
     });
-    selectionCount.textContent = selectedRows.size ? `${selectedRows.size} selected` : 'Select records';
-    for (const control of [bulkEdit, bulkDuplicate, bulkDelete, clearSelection]) control.hidden = !selectedRows.size;
+    selectionCount.textContent = selectedRows.size ? `${selectedRows.size} selected` : '';
+    // Taking the place of the filters keeps the records from moving under the pointer.
+    const leaving = !selectedRows.size && selectionBar.contains(document.activeElement);
+    options.hidden = !!selectedRows.size; selectionBar.hidden = !selectedRows.size;
+    if (leaving) leaveSelection();
   }
 
   async function editSelectedRecords() {
@@ -413,7 +424,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
   function renderRows() {
     const rows = visibleRows(data); body.replaceChildren();
     if (!rows.length) {
-      const row = el('tr'), cell = el('td', 'database-empty', data.filter.trim() ? 'No rows match your filter.' : 'Your table is ready. Add your first row.');
+      const row = el('tr'), cell = el('td', 'database-empty', data.rows.length ? 'No records match these filters.' : 'Your table is ready. Add your first row.');
       cell.colSpan = visibleColumns(data).length + 3; row.append(cell); body.append(row); return;
     }
     const shown = showAll ? rows : rows.filter((row, index) => index < shownRows || row.id === recentRow);
@@ -473,7 +484,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       const edit = button(`Edit ${column.name} property`, 'database-property-edit'); edit.dataset.action = 'edit';
       const details = el('span', 'database-property-details');
       details.append(el('span', 'database-property-name', column.name), el('span', 'database-property-type', `${columnTypes[column.type]}${column.type === 'select' ? ` · ${column.options.length} options` : ''}`));
-      edit.append(el('span', 'database-type-badge', badges[column.type]), details, icon('edit'));
+      edit.append(typeBadge(column.type), details, icon('edit'));
       edit.onclick = () => void editProperty(column);
       row.append(edit);
       const visibility = el('input', 'database-property-visibility'); visibility.type = 'checkbox';
@@ -525,7 +536,7 @@ function bindDatabase(block: HTMLElement, data: NoteDatabase) {
       const col = el('col'); col.dataset.columnId = column.id; col.style.width = `${columnWidth(data, column.id)}px`; colgroup.append(col);
       const th = el('th'); th.scope = 'col'; th.dataset.type = column.type;
       const trigger = button(`${column.name} property settings`, 'database-column'); trigger.setAttribute('aria-haspopup', 'menu');
-      trigger.append(el('span', 'database-type-badge', badges[column.type]), el('span', 'database-column-name', column.name));
+      trigger.append(typeBadge(column.type), el('span', 'database-column-name', column.name));
       if (data.sort?.columnId === column.id) trigger.append(el('span', 'database-sort-indicator', data.sort.direction === 'asc' ? '↑' : '↓'));
       trigger.onclick = () => {
         const sort = (direction: 'asc' | 'desc') => { before(true); data.sort = { columnId: column.id, direction }; render(); commit(); };

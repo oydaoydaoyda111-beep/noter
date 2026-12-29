@@ -1,6 +1,6 @@
 import { button, el } from '../ui/dom';
 import { icon } from '../ui/icons';
-import { visibleColumns, optionColor, optionPalette, monthKey, type Cell, type Column, type NoteDatabase, type Row } from './model';
+import { visibleColumns, visibleRows, optionColor, optionPalette, monthKey, type Cell, type Column, type NoteDatabase, type Row } from './model';
 
 export interface ViewActions {
   selectedRows: Set<string>;
@@ -79,7 +79,7 @@ export function kanbanView(data: NoteDatabase, rows: Row[], actions: ViewActions
       const all = button(`Show all ${members.length} records in ${group || 'Unassigned'}`, 'database-add-row'); all.textContent = `Show all ${members.length}`;
       all.onclick = () => actions.showLane(group); cards.append(all);
     }
-    if (!members.length) cards.append(el('p', 'database-lane-empty', data.filter.trim() ? 'No matching records' : 'Drop a record here'));
+    if (!members.length) cards.append(el('p', 'database-lane-empty', visibleRows(data).length < data.rows.length ? 'No matching records' : 'Drop a record here'));
     lane.append(cards);
     lane.addEventListener('dragover', event => {
       if (!dragged || !event.dataTransfer) return;

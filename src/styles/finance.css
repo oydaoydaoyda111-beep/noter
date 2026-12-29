@@ -77,8 +77,8 @@
 .finance-budget-controls button, .finance-report-controls button { height: 44px; }
 .finance-budget-row { padding: 10px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .finance-budget-info { display: grid; gap: 3px; flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
-.finance-budget-progress { flex: 1 1 100px; width: 100px; height: 8px; accent-color: var(--accent); }
-.finance-budget-row.is-over-budget progress { accent-color: var(--danger); }
+.finance-budget-progress { flex: 1 1 100px; width: 100px; }
+.finance-budget-row.is-over-budget progress { color: var(--danger); }
 .finance-budget-remaining { font-size: 12px; font-variant-numeric: tabular-nums; }
 .finance-budget-actions { gap: 5px; }
 .finance-budget-actions button { font-size: 12px; padding: 6px 8px; }
@@ -110,7 +110,7 @@
 .finance-report-category-heading h3 { margin: 0; font-size: 13px; }
 .finance-report-category-heading select { width: 140px; }
 .finance-report-table .finance-report-share { min-width: 130px; }
-.finance-report-share progress { width: 90px; height: 6px; margin-right: 8px; accent-color: var(--accent); }
+.finance-report-share progress { width: 90px; margin-right: 8px; }
 @media (max-width: 540px) { .finance-report-summary > span { display: block; margin: 6px 0 0; } .finance-report-totals { grid-template-columns: 1fr; } .finance-report-trend { gap: 5px; } .finance-trend-month small { font-size: 9px; } }
 .finance-bulk-actions { flex-wrap: wrap; margin: 12px 0; font-size: 12px; }
 .finance-bulk-toggle { gap: 7px; cursor: pointer; font-size: 12px; }

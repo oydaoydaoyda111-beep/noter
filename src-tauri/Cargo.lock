@@ -2237,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "noter"
-version = "1.1.22"
+version = "1.1.23"
 dependencies = [
  "flate2",
  "serde",

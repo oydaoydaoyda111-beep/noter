@@ -88,8 +88,6 @@ kbd { font-family: inherit; font-size: 11px; color: var(--text-muted); font-weig
 .tab:hover .tab-close, .tab.is-active .tab-close, .tab:focus-within .tab-close { opacity: 1; }
 .tab-close:hover { color: var(--text-primary); background: #c7e4f314; }
 .tab.is-new { animation: tab-in var(--motion-normal) var(--ease) both; }
-.tab-bar-end { display: flex; align-items: center; padding: 0 24px; flex-shrink: 0; }
-.workspace-label { font-size: 10px; letter-spacing: 1.3px; color: #899aa8; opacity: .85; white-space: nowrap; }
 .tabs-empty { padding: 19px 24px; font-size: 13px; color: var(--text-muted); }
 .note-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .workspace-topline { display: flex; align-items: center; justify-content: space-between; padding: 0 42px; height: 80px; flex-shrink: 0; gap: 18px; }
@@ -179,7 +177,7 @@ mark { background: #a3c3d32e; color: #d7e6ef; border-radius: 2px; }
 .dialog-description { font-size: 13.5px; color: #9fadb9; line-height: 1.8; margin: 0 0 23px; }
 .field-label { display: block; font-size: 12px; font-weight: 500; color: #aab8c4; margin: 17px 0 0; }
 .field-input { display: block; width: 100%; height: 44px; margin-top: 7px; background: #0e151b55; border: 1px solid #b9d1e124; border-radius: 6px; padding: 0 11px; color: var(--text-primary); font-size: 14px; font-weight: 400; }
-select:is(.field-input, .setting-select, .block-select, .database-cell, .database-property-picker select) { appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa7b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px; }
+select:is(.field-input, .setting-select, .block-select, .database-condition-value, .database-card-status, .code-block-language, .database-cell, .database-property-picker select) { appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa7b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 14px; }
 .field-input:focus { border-color: #adcedc60; outline: none; }
 .field-input::placeholder { color: #71818e; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 27px; }
@@ -250,8 +248,6 @@ select:is(.field-input, .setting-select, .block-select, .database-cell, .databas
 @keyframes dialog-in { from { opacity: 0; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes selection-toolbar-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 1100px) {
-  .workspace-label { display: none; }
-  .tab-bar-end { padding: 0 12px; }
   .workspace-topline { padding: 0 28px; }
   .breadcrumb span:first-child:not(:last-child) { display: none; }
   .breadcrumb .icon:first-of-type { display: none; }
