@@ -87,6 +87,15 @@ kbd { font-family: inherit; font-size: 12px; color: var(--text-muted); font-weig
 .tab-close:hover { color: var(--text-primary); background: var(--surface-hover); }
 .tab.is-new { animation: tab-in var(--motion-normal) var(--ease) both; }
 .tabs-empty { align-self: center; padding: 0 12px; font-size: 13px; color: var(--text-muted); }
+.tab-bar-actions { display: flex; flex-shrink: 0; gap: 2px; }
+/* Writing view: only the page, with its own button left in the corner as the way back. */
+.app-shell.is-writing { grid-template-columns: minmax(0, 1fr); }
+.is-writing :is(.sidebar, .tabs, #quick-open, .workspace-topline, .status-bar) { display: none; }
+.is-writing .tab-bar { position: absolute; top: 0; right: 14px; z-index: 5; padding: 0; background: none; }
+.is-writing #writing-view:not(:hover, :focus-visible) { opacity: .8; }
+.is-writing .editor-scroll { padding-top: 72px; }
+.is-writing ~ .notification { left: 50%; }
+.is-writing ~ .storage-warning { left: 35px; }
 .note-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .workspace-topline { display: flex; align-items: center; justify-content: space-between; padding: 0 24px; height: 56px; flex-shrink: 0; gap: 18px; }
 .breadcrumb { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; }

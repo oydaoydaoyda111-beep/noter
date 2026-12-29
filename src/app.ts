@@ -50,7 +50,7 @@ export async function startApp(mount: HTMLElement) {
         </div>
       </aside>
       <main class="workspace">
-        <div class="tab-bar"><div id="tabs" class="tabs"></div><button id="quick-open" class="icon-button" type="button"></button></div>
+        <div class="tab-bar"><div id="tabs" class="tabs"></div><div class="tab-bar-actions"><button id="writing-view" class="icon-button" type="button"></button><button id="quick-open" class="icon-button" type="button"></button></div></div>
         <section id="finance-panel" class="finance-panel" aria-label="Finance workspace" hidden></section>
         <section id="note-panel" class="note-panel" role="tabpanel" aria-label="Active note">
           <div class="workspace-topline">
@@ -296,6 +296,17 @@ export async function startApp(mount: HTMLElement) {
   const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, open, tree.reveal);
   const quickOpen = createQuickOpen(store, open);
 
+  const shell = mount.querySelector<HTMLElement>('.app-shell')!, writingButton = get<HTMLButtonElement>('writing-view');
+  function setWriting(on: boolean) {
+    if (shell.classList.contains('is-writing') === on) return;
+    shell.classList.toggle('is-writing', on); writingButton.setAttribute('aria-pressed', String(on));
+    // Menus and handles placed over the page follow window resizes, and the page has just moved like one.
+    window.dispatchEvent(new Event('resize'));
+    if (!on) return;
+    if (document.activeElement !== title) editor.focus();
+    notify(`Writing view. Press ${mod} . to bring everything back.`);
+  }
+
   function updateStats() {
     const walker = document.createTreeWalker(editorRoot, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest('.database-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     const parts: string[] = [];
@@ -310,6 +321,8 @@ export async function startApp(mount: HTMLElement) {
 
   function renderNote() {
     const note = store.activeNote;
+    writingButton.hidden = showingFinance || !note;
+    if (writingButton.hidden) setWriting(false);
     panel.hidden = showingFinance || !note; get('workspace-empty').hidden = showingFinance || !!note;
     get('breadcrumb').replaceChildren();
     if (note) {
@@ -379,6 +392,10 @@ export async function startApp(mount: HTMLElement) {
   get('expand-folders').append(icon('expandAll'));
   get('settings').prepend(icon('settings'));
   get('clear-search').append(icon('close'));
+  writingButton.append(icon('focus'));
+  writingButton.title = `Writing view (${mod} .)`;
+  writingButton.setAttribute('aria-label', 'Writing view'); writingButton.setAttribute('aria-pressed', 'false');
+  writingButton.onclick = () => setWriting(!shell.classList.contains('is-writing'));
   get('quick-open').append(icon('search'));
   get('quick-open').title = `Quick open (${mod} P)`;
   get('quick-open').setAttribute('aria-label', 'Quick open');
@@ -438,11 +455,12 @@ export async function startApp(mount: HTMLElement) {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     switch (event.key.toLowerCase()) {
       case 's': event.preventDefault(); commitTitle(); void saveNow().then(success => { if (success) notify('Saved to workspace folder'); }); break;
-      case 'f': event.preventDefault(); if (showingFinance) finance.focusSearch(); else search.focus(); break;
+      case 'f': event.preventDefault(); if (showingFinance) finance.focusSearch(); else { setWriting(false); search.focus(); } break;
       case 'e': if (showingFinance) { event.preventDefault(); finance.newEntry('expense'); } break;
       case 'i': if (showingFinance) { event.preventDefault(); finance.newEntry('income'); } break;
       case 't': if (showingFinance) { event.preventDefault(); finance.newEntry('transfer'); } break;
       case 'p': event.preventDefault(); quickOpen(); break;
+      case '.': if (!writingButton.hidden) { event.preventDefault(); setWriting(!shell.classList.contains('is-writing')); } break;
       case 'n': event.preventDefault(); createNote(tree.destination); break;
       case 'w': if (store.activeNote) { event.preventDefault(); commitTitle(); void tabs.close(store.activeNote.id); } break;
     }
