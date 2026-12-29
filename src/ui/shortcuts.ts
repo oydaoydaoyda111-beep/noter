@@ -4,7 +4,7 @@ import { icon } from './icons';
 const groups: [string, [string, string][]][] = [
   ['Find', [['Find in this note', `${mod} F`], ['Next or previous match', 'F3 / Shift F3'], ['Search all notes', `${mod} Shift F`], ['Quick open', `${mod} P`]]],
   ['Tabs', [['Next or previous tab', 'Ctrl Tab / Ctrl Shift Tab'], ['Go to tab 1–8, or the last', `${mod} 1–8 / ${mod} 9`], ['Move tab left or right', `${mod} Shift PgUp / PgDn`], ['Close tab', `${mod} W or middle click`], ['Reopen closed tab', `${mod} Shift T`]]],
-  ['Notes', [['New note', `${mod} N`], ['Save now', `${mod} S`], ['Writing view', `${mod} .`]]],
+  ['Notes', [['New note', `${mod} N`], ['Save now', `${mod} S`], ['Show or hide sidebar', `${mod} \\`], ['Writing view', `${mod} .`]]],
   ['Writing', [['Bold, italic, link', `${mod} B / I / K`], ['Insert a block', '/'], ['Turn block into…', `${mod} /`], ['Duplicate block', `${mod} D`], ['Move block up or down', `${mod} Shift ↑ / ↓`], ['Select block', 'Esc'], ['Undo or redo', `${mod} Z / ${mod} Y`]]],
   ['Finance', [['New expense, income, transfer', `${mod} E / I / T`], ['Search transactions', `${mod} F`]]],
 ];

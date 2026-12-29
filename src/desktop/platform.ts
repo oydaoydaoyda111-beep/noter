@@ -56,7 +56,7 @@ export function saveWorkspaceFile(workspace: unknown) {
   });
   workspaceQueue = operation; return operation;
 }
-export interface ViewState { openTabs: string[]; activeNoteId: string | null; collapsedFolders: string[] }
+export interface ViewState { openTabs: string[]; activeNoteId: string | null; collapsedFolders: string[]; sidebarWidth?: number; sidebarHidden?: boolean }
 export function readViewState() { return invoke<Partial<ViewState> | null>('read_view_state').catch(() => null); }
 export function saveViewState(view: ViewState) { return invoke<void>('save_view_state', { view }); }
 let financeDevice = '', financeClock = 0, financeSeq = 0, financeNewline = false;

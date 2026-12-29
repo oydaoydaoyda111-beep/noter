@@ -1,4 +1,4 @@
-import { readWorkspaceSnapshot, adoptWorkspaceSnapshot, workspaceChanged, financeChanged, flushFiles, chooseFolder, readDocument, writeDocument, readLastSection, saveLastSection, preserveWorkspaceEdits, saveViewState, readClipboardText, pruneBackups, deletedNotes } from './desktop/platform';
+import { readWorkspaceSnapshot, adoptWorkspaceSnapshot, workspaceChanged, financeChanged, flushFiles, chooseFolder, readDocument, writeDocument, readLastSection, saveLastSection, preserveWorkspaceEdits, readViewState, saveViewState, readClipboardText, pruneBackups, deletedNotes } from './desktop/platform';
 import { missingFilesNotice } from './desktop/startup';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -51,9 +51,10 @@ export async function startApp(mount: HTMLElement) {
           <button id="settings" class="settings-button" type="button"><span>Settings</span></button>
           <button id="shortcuts" class="icon-button" type="button" title="Keyboard shortcuts (F1)" aria-label="Keyboard shortcuts" aria-keyshortcuts="F1"></button>
         </div>
+        <div id="sidebar-resize" class="sidebar-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, double-click to reset"></div>
       </aside>
       <main class="workspace">
-        <div class="tab-bar"><div id="tabs" class="tabs"></div><div class="tab-bar-actions"><button id="writing-view" class="icon-button" type="button"></button><button id="quick-open" class="icon-button" type="button"></button></div></div>
+        <div class="tab-bar"><button id="toggle-sidebar" class="icon-button" type="button"></button><div id="tabs" class="tabs"></div><div class="tab-bar-actions"><button id="writing-view" class="icon-button" type="button"></button><button id="quick-open" class="icon-button" type="button"></button></div></div>
         <section id="finance-panel" class="finance-panel" aria-label="Finance workspace" hidden></section>
         <section id="note-panel" class="note-panel" role="tabpanel" aria-label="Active note">
           <div class="workspace-topline">
@@ -313,6 +314,38 @@ export async function startApp(mount: HTMLElement) {
     notify(`Writing view. Press ${mod} . to bring everything back.`);
   }
 
+  const sidebarHandle = get('sidebar-resize'), sidebarButton = get<HTMLButtonElement>('toggle-sidebar');
+  let sidebarWidth = 300, sidebarHidden = false;
+  // Finance has no tab bar, so nothing there could bring a hidden sidebar back.
+  const applySidebar = () => shell.classList.toggle('is-sidebar-hidden', sidebarHidden && !showingFinance);
+  function setSidebar(width: number, hidden: boolean) {
+    sidebarWidth = Math.round(Math.min(480, Math.max(240, width))); sidebarHidden = hidden;
+    mount.style.setProperty('--sidebar-width', `${sidebarWidth}px`); applySidebar();
+    sidebarHandle.setAttribute('aria-valuemin', '240'); sidebarHandle.setAttribute('aria-valuemax', '480'); sidebarHandle.setAttribute('aria-valuenow', String(sidebarWidth));
+    const label = hidden ? 'Show sidebar' : 'Hide sidebar';
+    sidebarButton.setAttribute('aria-label', label); sidebarButton.title = `${label} (${mod} \\)`; sidebarButton.setAttribute('aria-expanded', String(!hidden));
+    window.dispatchEvent(new Event('resize'));
+  }
+  function toggleSidebar(hidden: boolean) {
+    if (hidden === sidebarHidden) return;
+    if (hidden && shell.querySelector('.sidebar')!.contains(document.activeElement)) sidebarButton.focus();
+    setSidebar(sidebarWidth, hidden); persistView();
+  }
+  const searchNotes = () => { setWriting(false); toggleSidebar(false); search.focus(); };
+  sidebarHandle.onpointerdown = event => {
+    if (event.button !== 0) return;
+    event.preventDefault(); const start = event.clientX, width = sidebarHandle.parentElement!.offsetWidth;
+    sidebarHandle.setPointerCapture(event.pointerId);
+    sidebarHandle.onpointermove = move => setSidebar(width + move.clientX - start, false);
+    sidebarHandle.onlostpointercapture = () => { sidebarHandle.onpointermove = null; sidebarHandle.onlostpointercapture = null; persistView(); };
+  };
+  sidebarHandle.ondblclick = () => { setSidebar(300, false); persistView(); };
+  sidebarHandle.onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    setSidebar(event.key === 'Home' ? 240 : event.key === 'End' ? 480 : sidebarWidth + (event.key === 'ArrowLeft' ? -20 : 20), false); persistView();
+  };
+
   function updateStats() {
     const walker = document.createTreeWalker(editorRoot, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest('.database-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
     const parts: string[] = [];
@@ -326,6 +359,7 @@ export async function startApp(mount: HTMLElement) {
   }
 
   function showFolder(id: string) {
+    toggleSidebar(false);
     search.reset();
     for (let folder: string | null = id; folder; folder = store.workspace.nodes[folder].parentId) if (store.workspace.collapsedFolders.includes(folder)) store.toggleFolder(folder);
     get('file-tree').querySelector<HTMLElement>(`.tree-control[data-id="${CSS.escape(id)}"]`)?.focus();
@@ -333,6 +367,7 @@ export async function startApp(mount: HTMLElement) {
 
   function renderNote() {
     const note = store.activeNote;
+    applySidebar();
     writingButton.hidden = showingFinance || !note;
     if (writingButton.hidden) setWriting(false);
     panel.hidden = showingFinance || !note; get('workspace-empty').hidden = showingFinance || !!note;
@@ -377,7 +412,7 @@ export async function startApp(mount: HTMLElement) {
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => {
       const { openTabs, activeNoteId, collapsedFolders } = store.workspace;
-      void saveViewState({ openTabs, activeNoteId, collapsedFolders }).catch(() => { /* Tabs still work if device preferences cannot be saved. */ });
+      void saveViewState({ openTabs, activeNoteId, collapsedFolders, sidebarWidth, sidebarHidden }).catch(() => { /* Tabs still work if device preferences cannot be saved. */ });
     }, 300);
   }
 
@@ -413,6 +448,9 @@ export async function startApp(mount: HTMLElement) {
   get('shortcuts').append(icon('help'));
   get('shortcuts').onclick = openShortcuts;
   writingButton.append(icon('focus'));
+  sidebarButton.append(icon('sidebar'));
+  sidebarButton.setAttribute('aria-keyshortcuts', `${ariaMod}+\\`);
+  sidebarButton.onclick = () => toggleSidebar(!sidebarHidden);
   writingButton.title = `Enter writing view (${mod} .)`;
   writingButton.setAttribute('aria-label', 'Enter writing view'); writingButton.setAttribute('aria-pressed', 'false');
   writingButton.onclick = () => setWriting(!shell.classList.contains('is-writing'));
@@ -486,16 +524,17 @@ export async function startApp(mount: HTMLElement) {
     switch (event.key.toLowerCase()) {
       case 's': event.preventDefault(); commitTitle(); void saveNow().then(success => { if (success) notify('Saved to workspace folder'); }); break;
       case 'f':
-        if (event.shiftKey) { if (showingFinance) section(false); setWriting(false); search.focus(); }
+        if (event.shiftKey) { if (showingFinance) section(false); searchNotes(); }
         else if (showingFinance) finance.focusSearch();
         else if (store.activeNote) find.focus();
-        else search.focus();
+        else searchNotes();
         break;
       case 'e': if (showingFinance) { event.preventDefault(); finance.newEntry('expense'); } break;
       case 'i': if (showingFinance) { event.preventDefault(); finance.newEntry('income'); } break;
       case 't': if (event.shiftKey) { event.preventDefault(); tabs.reopen(); } else if (showingFinance) { event.preventDefault(); finance.newEntry('transfer'); } break;
       case 'p': event.preventDefault(); quickOpen(); break;
       case '.': if (!writingButton.hidden) { event.preventDefault(); setWriting(!shell.classList.contains('is-writing')); } break;
+      case '\\': event.preventDefault(); if (showingFinance) break; if (shell.classList.contains('is-writing')) { setWriting(false); toggleSidebar(false); } else toggleSidebar(!sidebarHidden); break;
       case 'n': event.preventDefault(); createNote(tree.destination); break;
       case 'w': if (store.activeNote) { event.preventDefault(); commitTitle(); void tabs.close(store.activeNote.id); } break;
     }
@@ -590,6 +629,8 @@ export async function startApp(mount: HTMLElement) {
   }
   setInterval(() => void checkSyncedFiles(), 5000);
 
+  const view = await readViewState();
+  setSidebar(typeof view?.sidebarWidth === 'number' ? view.sidebarWidth : 300, view?.sidebarHidden === true);
   applySettings(store.workspace.settings); tree.render(); tabs.render(); renderNote(); renderCount();
   try { const startup = store.workspace.settings.startupSection; if ((startup === 'last' ? await readLastSection() : startup) === 'finance') section(true); } catch { if (store.workspace.settings.startupSection === 'finance') section(true); }
   if (loaded.warning) { warning.textContent = loaded.warning; warning.hidden = false; }
