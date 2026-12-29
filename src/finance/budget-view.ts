@@ -1,4 +1,5 @@
 import { el, button } from '../ui/dom';
+import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { money, type Budget, type Finance } from './model';
 import { budgetProgress, removeBudget, saveBudget } from './budgets';
@@ -48,7 +49,7 @@ export function createBudgetView(getFinance: () => Finance, commit: (next: Finan
   function refresh(saving: boolean) {
     busy = saving; root.replaceChildren();
     const heading = el('div', 'finance-budget-heading'), controls = el('div', 'finance-budget-controls');
-    const label = el('label', 'finance-date-label', 'Budget month'), input = el('input', 'field-input'); input.type = 'month'; input.value = month; input.disabled = busy;
+    const label = el('label', 'finance-date-label'), input = el('input', 'field-input'); input.setAttribute('aria-label', 'Budget month'); input.type = 'month'; input.value = month; input.disabled = busy;
     input.onchange = () => { if (input.value) { month = input.value; refresh(busy); root.querySelector<HTMLInputElement>('input[type="month"]')?.focus(); } }; label.append(input);
     const add = action('Add monthly budget', () => edit()); add.textContent = 'Set budget';
     controls.append(label, add); heading.append(el('h2', '', 'Budgets'), controls); root.append(heading);
@@ -62,7 +63,8 @@ export function createBudgetView(getFinance: () => Finance, commit: (next: Finan
         const progress = el('progress', 'finance-budget-progress'); progress.max = budget.cents; progress.value = Math.min(budget.spent, budget.cents); progress.setAttribute('aria-label', `${budget.category} budget usage`);
         const remaining = budget.cents - budget.spent;
         const amount = el('span', remaining < 0 ? 'finance-budget-remaining negative' : 'finance-budget-remaining', `${format(Math.abs(remaining))} ${remaining < 0 ? 'over budget' : 'left'}`);
-        const tools = el('div', 'finance-budget-actions'); tools.append(action(`Edit ${budget.category} budget`, () => edit(budget)), action(`Remove ${budget.category} budget`, () => void remove(budget))); tools.firstElementChild!.textContent = 'Edit'; tools.lastElementChild!.textContent = 'Remove';
+        const tools = el('div', 'finance-budget-actions'); tools.append(action(`Edit ${budget.category} budget`, () => edit(budget)), action(`Remove ${budget.category} budget`, () => void remove(budget)));
+        for (const [index, symbol] of (['edit', 'trash'] as const).entries()) { tools.children[index].className = 'icon-button'; tools.children[index].replaceChildren(icon(symbol)); }
         row.classList.toggle('is-over-budget', remaining < 0); row.append(info, progress, amount, tools); root.append(row);
       }
       const previous = new Date(`${month}-01T12:00:00Z`); previous.setUTCMonth(previous.getUTCMonth() - 1);

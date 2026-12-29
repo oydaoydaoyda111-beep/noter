@@ -18,7 +18,7 @@ Build outputs are in `src-tauri/target/release/bundle/`. On macOS `desktop:build
 
 On Windows, `desktop:build` produces a per-user installer, `src-tauri/target/release/bundle/nsis/Noter_<version>_x64-setup.exe`, which needs no administrator rights. The first build downloads the NSIS tools. The installer is unsigned, so SmartScreen may ask you to confirm it. Linux packages have not been verified. To test with the optional private workbook in PowerShell: `$env:BANK_TEST_WORKBOOK='C:\path\bank.xlsx'; npm test`.
 
-Windows specifics: the desktop app reads notes saved as UTF-8 with a byte-order mark or as UTF-16 (the Windows PowerShell 5.1 default), keeps their bytes until you edit them, then saves UTF-8. Saves wait briefly while Syncthing or Excel holds a file open, replace notes marked read-only, and handle renames that only change letter case. A drive root such as `D:\` can be a workspace; system folders like `System Volume Information` are ignored. F5 and Ctrl+R do nothing, so they cannot reload the app; Ctrl+P opens a note by name. Files dropped on the window are ignored.
+Windows specifics: the desktop app reads notes saved as UTF-8 with a byte-order mark or as UTF-16 (the Windows PowerShell 5.1 default), keeps their bytes until you edit them, then saves UTF-8. Saves wait briefly while Syncthing or Excel holds a file open, replace notes marked read-only, and handle renames that only change letter case. A drive root such as `D:\` can be a workspace; system folders like `System Volume Information` are ignored. F5 and Ctrl+R do nothing, so they cannot reload the app; Ctrl+P opens a note by name. In Finance, Ctrl+E, Ctrl+I and Ctrl+T add an expense, income or transfer. Files dropped on the window are ignored.
 
 ```sh
 npm test

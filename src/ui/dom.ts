@@ -5,6 +5,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = ''
   return element;
 }
 
+export const modifierKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+
 export function button(label: string, className = 'icon-button'): HTMLButtonElement {
   const element = el('button', className);
   element.type = 'button';

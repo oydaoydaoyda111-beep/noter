@@ -16,7 +16,7 @@ import { askDialog } from './ui/dialog';
 import { showMenu, type MenuItem } from './ui/menu';
 import { animateDocument } from './ui/motion';
 import { icon } from './ui/icons';
-import { el } from './ui/dom';
+import { el, modifierKey } from './ui/dom';
 import type { Note, WorkspaceNode } from './types';
 import type { NoteLinks } from './editor/links';
 import { createFinance } from './finance/finance';
@@ -101,7 +101,7 @@ export async function startApp(mount: HTMLElement) {
   }
   get('notes-section').onclick = () => section(false);
   get('finance-section').onclick = () => section(true);
-  const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+  const mod = modifierKey;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let shownNoteId: string | null = null;
@@ -422,6 +422,9 @@ export async function startApp(mount: HTMLElement) {
     switch (event.key.toLowerCase()) {
       case 's': event.preventDefault(); commitTitle(); void saveNow().then(success => { if (success) notify('Saved to workspace folder'); }); break;
       case 'f': event.preventDefault(); if (showingFinance) finance.focusSearch(); else search.focus(); break;
+      case 'e': if (showingFinance) { event.preventDefault(); finance.newEntry('expense'); } break;
+      case 'i': if (showingFinance) { event.preventDefault(); finance.newEntry('income'); } break;
+      case 't': if (showingFinance) { event.preventDefault(); finance.newEntry('transfer'); } break;
       case 'p': event.preventDefault(); quickOpen(); break;
       case 'n': event.preventDefault(); createNote(tree.destination); break;
       case 'w': if (store.activeNote) { event.preventDefault(); commitTitle(); void tabs.close(store.activeNote.id); } break;
