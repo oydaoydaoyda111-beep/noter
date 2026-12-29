@@ -9,13 +9,13 @@ import { createEditor } from './editor/editor';
 import { createTree } from './tree/tree';
 import { createTabs } from './tabs/tabs';
 import { createSearch } from './search/search';
+import { createQuickOpen } from './search/quick';
 import { applySettings, openSettings } from './settings/settings';
 import { openDeletedNotes } from './settings/deleted';
 import { askDialog } from './ui/dialog';
 import { showMenu, type MenuItem } from './ui/menu';
 import { animateDocument } from './ui/motion';
 import { icon } from './ui/icons';
-import { nameEmoji } from './ui/emoji';
 import { el } from './ui/dom';
 import type { Note, WorkspaceNode } from './types';
 import type { NoteLinks } from './editor/links';
@@ -30,7 +30,7 @@ export async function startApp(mount: HTMLElement) {
       <aside class="sidebar" aria-label="Workspace navigation">
         <div class="workspace-header">
           <div class="brand-mark" aria-hidden="true"><span>n</span></div>
-          <div class="brand-copy"><span class="brand-name">noter<span class="brand-period">.</span></span><span class="workspace-name">Personal workspace</span></div>
+          <div class="brand-copy"><span class="brand-name">noter<span class="brand-period">.</span></span></div>
         </div>
         <nav class="workspace-sections" aria-label="Workspace sections"><button id="notes-section" type="button" aria-pressed="true">Notes</button><button id="finance-section" type="button" aria-pressed="false">Finance</button></nav>
         <div class="create-actions">
@@ -47,11 +47,10 @@ export async function startApp(mount: HTMLElement) {
         <div class="sidebar-files"><nav id="file-tree"></nav><div id="search-results" aria-label="Search results" hidden></div></div>
         <div class="sidebar-bottom">
           <button id="settings" class="settings-button" type="button"><span>Settings</span></button>
-          <div class="local-caption"><span class="local-dot"></span> A space that's only yours</div>
         </div>
       </aside>
       <main class="workspace">
-        <div class="tab-bar"><div id="tabs" class="tabs"></div></div>
+        <div class="tab-bar"><div id="tabs" class="tabs"></div><button id="quick-open" class="icon-button" type="button"></button></div>
         <section id="finance-panel" class="finance-panel" aria-label="Finance workspace" hidden></section>
         <section id="note-panel" class="note-panel" role="tabpanel" aria-label="Active note">
           <div class="workspace-topline">
@@ -60,7 +59,6 @@ export async function startApp(mount: HTMLElement) {
           </div>
           <div id="editor-scroll" class="editor-scroll">
             <article id="document" class="document">
-              <div class="document-symbol" aria-hidden="true"></div>
               <input id="note-title" class="note-title" type="text" aria-label="Note title" placeholder="Untitled" maxlength="120" autocomplete="off" spellcheck="false" />
               <div id="editor" class="editor"></div>
               <section id="backlinks" class="backlinks" aria-label="Notes linking here" hidden></section>
@@ -70,7 +68,6 @@ export async function startApp(mount: HTMLElement) {
         </section>
         <div id="workspace-empty" class="workspace-empty" hidden>
           <div class="empty-illustration" aria-hidden="true"><div class="empty-paper back"></div><div class="empty-paper front"><span></span><span></span><span></span></div></div>
-          <p class="empty-eyebrow">A LITTLE ROOM TO THINK</p>
           <h1>Every thought starts somewhere.</h1>
           <p>Open a note from your workspace,<br />or give a new idea a page of its own.</p>
           <button id="empty-create" class="button-primary" type="button">Create a note</button>
@@ -280,6 +277,7 @@ export async function startApp(mount: HTMLElement) {
   const tree = createTree(get('file-tree'), store, { open, menu: nodeMenu, createNote });
   const tabs = createTabs(get('tabs'), store, open);
   const search = createSearch(get<HTMLInputElement>('search'), get<HTMLButtonElement>('clear-search'), get('search-results'), get('file-tree'), get('tree-label'), get('search-filters'), store, open, tree.reveal);
+  const quickOpen = createQuickOpen(store, open);
 
   function updateStats() {
     const walker = document.createTreeWalker(editorRoot, NodeFilter.SHOW_TEXT, { acceptNode: node => node.parentElement?.closest('.database-block') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
@@ -297,7 +295,6 @@ export async function startApp(mount: HTMLElement) {
     const note = store.activeNote;
     panel.hidden = showingFinance || !note; get('workspace-empty').hidden = showingFinance || !!note;
     get('breadcrumb').replaceChildren();
-    get('document').querySelector<HTMLElement>('.document-symbol')!.hidden = !!note && !!nameEmoji(note.name);
     if (note) {
       const crumbs = ['Personal workspace', ...store.path(note.id), `${note.name}.md`];
       crumbs.forEach((name, index) => {
@@ -365,8 +362,11 @@ export async function startApp(mount: HTMLElement) {
   get('expand-folders').append(icon('expandAll'));
   get('settings').prepend(icon('settings'));
   get('clear-search').append(icon('close'));
+  get('quick-open').append(icon('search'));
+  get('quick-open').title = `Quick open (${mod} P)`;
+  get('quick-open').setAttribute('aria-label', 'Quick open');
+  get('quick-open').onclick = quickOpen;
   get('note-actions').append(icon('more'));
-  get('document').querySelector('.document-symbol')!.append(icon('note'));
   mount.querySelector('.search-field')!.prepend(icon('search'));
   mount.querySelector('.search-key')!.textContent = `${mod} F`;
   mount.querySelector('.new-note-key')!.textContent = `${mod} N`;
@@ -422,6 +422,7 @@ export async function startApp(mount: HTMLElement) {
     switch (event.key.toLowerCase()) {
       case 's': event.preventDefault(); commitTitle(); void saveNow().then(success => { if (success) notify('Saved to workspace folder'); }); break;
       case 'f': event.preventDefault(); if (showingFinance) finance.focusSearch(); else search.focus(); break;
+      case 'p': event.preventDefault(); quickOpen(); break;
       case 'n': event.preventDefault(); createNote(tree.destination); break;
       case 'w': if (store.activeNote) { event.preventDefault(); commitTitle(); void tabs.close(store.activeNote.id); } break;
     }

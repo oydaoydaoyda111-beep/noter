@@ -1,6 +1,6 @@
-.workspace-sections { display: flex; gap: 8px; padding: 0 20px 18px; }
-.workspace-sections button { flex: 1; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: transparent; color: var(--text-secondary); }
-.workspace-sections button[aria-pressed='true'] { background: var(--accent-dim); color: var(--text-primary); border-color: var(--accent); }
+.workspace-sections { display: flex; gap: 2px; margin: 0 16px 14px; padding: 3px; border-radius: 9px; background: var(--surface); }
+.workspace-sections button { flex: 1; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-weight: 500; }
+.workspace-sections button[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 15%, var(--surface)); color: var(--text-primary); }
 .finance-panel { flex: 1; min-height: 0; overflow: auto; padding: 40px clamp(18px, 4vw, 56px); }
 .workspace:has(.finance-panel:not([hidden])) > .tab-bar, .workspace:has(.finance-panel:not([hidden])) > .status-bar { display: none; }
 .finance-body { container: finance / inline-size; }
@@ -105,13 +105,13 @@
 .finance-trend-bar { width: min(24px, 35%); border-radius: 3px 3px 0 0; }
 .finance-trend-bar.is-income { background: #a0cdb7; }
 .finance-trend-bar.is-expenses { background: var(--danger); }
-.finance-trend-month small { font-variant-numeric: tabular-nums; font-size: 10px; }
+.finance-trend-month small { font-variant-numeric: tabular-nums; font-size: 12px; }
 .finance-report-category-heading { margin: 18px 0 10px; }
 .finance-report-category-heading h3 { margin: 0; font-size: 13px; }
 .finance-report-category-heading select { width: 140px; }
 .finance-report-table .finance-report-share { min-width: 130px; }
 .finance-report-share progress { width: 90px; margin-right: 8px; }
-@media (max-width: 540px) { .finance-report-summary > span { display: block; margin: 6px 0 0; } .finance-report-totals { grid-template-columns: 1fr; } .finance-report-trend { gap: 5px; } .finance-trend-month small { font-size: 9px; } }
+@media (max-width: 540px) { .finance-report-summary > span { display: block; margin: 6px 0 0; } .finance-report-totals { grid-template-columns: 1fr; } .finance-report-trend { gap: 5px; } .finance-trend-month small { font-size: 12px; } }
 .finance-bulk-actions { flex-wrap: wrap; margin: 12px 0; font-size: 12px; }
 .finance-bulk-toggle { gap: 7px; cursor: pointer; font-size: 12px; }
 .finance-bulk-toggle input, .finance-selection-cell input { width: 16px; height: 16px; }
@@ -159,7 +159,7 @@
   .app-shell:has(.finance-panel:not([hidden])) { min-width: 0; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); border-radius: 0; }
   .app-shell:has(.finance-panel:not([hidden])) .sidebar { display: contents; }
   .app-shell:has(.finance-panel:not([hidden])) .sidebar > :not(.workspace-sections) { display: none; }
-  .app-shell:has(.finance-panel:not([hidden])) .workspace-sections { padding: 10px; background: var(--background); }
+  .app-shell:has(.finance-panel:not([hidden])) .workspace-sections { margin: 10px 14px 0; }
   .app-shell:has(.finance-panel:not([hidden])) .workspace { min-height: 0; }
   .app-shell:has(.finance-panel:not([hidden])) .tab-bar, .app-shell:has(.finance-panel:not([hidden])) .status-bar { display: none; }
   .finance-panel { padding: 20px 14px; }
@@ -184,7 +184,7 @@
   .finance-table td:nth-child(5) { grid-area: category; color: var(--text-secondary); }
   .finance-table td:nth-child(6) { grid-area: amount; }
   .finance-table .finance-running-balance { grid-area: balance; }
-  .finance-table .finance-running-balance::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: 10px; }
+  .finance-table .finance-running-balance::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: 12px; }
   .finance-table .finance-row-actions { grid-area: actions; }
   .finance-history-heading { align-items: start; flex-direction: column; }
   .finance-table .finance-date-group { display: block; padding: 0; }

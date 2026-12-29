@@ -34,7 +34,7 @@ export function createNameEmojiPicker(input: HTMLInputElement): HTMLElement {
 
   function update() {
     const selected = current();
-    toggle.textContent = selected ? `${selected} Change emoji` : '☺ Add emoji';
+    toggle.textContent = selected ? `${selected} Change emoji` : 'Add emoji';
     const label = selected ? 'Change emoji in name' : 'Add emoji to name';
     toggle.setAttribute('aria-label', label); toggle.title = label;
     remove.hidden = !selected;

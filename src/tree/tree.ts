@@ -36,7 +36,6 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
     }
     const label = el('span', 'tree-label', node.name);
     control.append(label);
-    if (node.type === 'note') control.append(el('span', 'file-extension', '.md'));
     control.onclick = () => {
       if (node.type === 'folder') { selectedFolder = id; store.toggleFolder(id); }
       else { selectedFolder = node.parentId; actions.open(id); }

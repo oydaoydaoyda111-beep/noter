@@ -1076,7 +1076,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
 
   // Drag handle beside the hovered block; dropping reorders blocks within the same list, toggle, or page.
   const handle = button('Drag to move this block', 'block-handle');
-  handle.textContent = '⋮⋮'; handle.tabIndex = -1; handle.hidden = true;
+  handle.append(icon('grip')); handle.tabIndex = -1; handle.hidden = true;
   const dropLine = el('div', 'block-drop-line'); dropLine.hidden = true;
   codeLayer.append(handle, dropLine);
   let handleBlock: HTMLElement | null = null;

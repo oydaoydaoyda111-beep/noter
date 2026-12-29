@@ -13,7 +13,7 @@ export interface NoteLinks {
 export function createLinkPicker(root: HTMLElement, links: NoteLinks, onPick: (target: string, typed: number) => void, enabled: () => boolean) {
   const menu = el('div', 'slash-menu link-menu');
   const list = el('div', 'slash-options');
-  menu.append(el('div', 'slash-caption', 'LINK TO A NOTE'), list, el('div', 'slash-footer', '↑ ↓ Navigate   ·   ↵ Link   ·   Esc Close'));
+  menu.append(el('div', 'slash-caption', 'Link to a note'), list, el('div', 'slash-footer', '↑ ↓ Navigate   ·   ↵ Link   ·   Esc Close'));
   list.id = 'link-options'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Link to a note');
   menu.hidden = true; document.body.append(menu);
   let frame = 0, active = 0;

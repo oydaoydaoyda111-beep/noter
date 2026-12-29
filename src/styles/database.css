@@ -10,7 +10,7 @@
 .database-filter .icon { width: 14px; height: 14px; color: #91a8ba; }
 .database-filter input { width: 100%; min-width: 0; height: 100%; padding: 0 3px; border: 0; border-radius: 4px; color: #c9d8e3; background: transparent; font-size: 12px; }
 .database-filter input::placeholder { color: #8fa4b4; }
-.database-sort-clear { display: flex; align-items: center; gap: 5px; height: 29px; padding: 0 7px; flex-shrink: 0; border: 0; border-radius: 4px; background: #adcbd809; color: #acbfcd; font-size: 11px; }
+.database-sort-clear { display: flex; align-items: center; gap: 5px; height: 29px; padding: 0 7px; flex-shrink: 0; border: 0; border-radius: 4px; background: #adcbd809; color: #acbfcd; font-size: 12px; }
 .database-sort-clear .icon { width: 12px; height: 12px; }
 .database-sort-clear:hover { background: #adcbd816; }
 .database-table-wrap { overflow-x: auto; border-top: 1px solid #b9d2e21c; }
@@ -46,7 +46,7 @@
 .database-add-row { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent; color: #aac0d0; font-size: 12px; }
 .database-add-row .icon { width: 15px; height: 15px; }
 .database-add-row:hover { background: #adcbd80d; color: #d8e8f3; }
-.database-row-count { color: #8fa6b7; font-size: 11px; white-space: nowrap; }
+.database-row-count { color: #8fa6b7; font-size: 12px; white-space: nowrap; }
 .database-block h3 { margin: 0; font-family: var(--font-ui); font-size: 13px; line-height: 1.5; font-weight: 550; letter-spacing: 0; color: #c9d7e2; }
 .database-block p { margin: 0; min-height: 0; }
 .database-view-tabs { display: flex; align-items: center; gap: 5px; }
@@ -73,7 +73,7 @@
 .database-lane-header { display: flex; align-items: center; gap: 7px; padding: 0 5px 9px; }
 .database-lane-header h3 { max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .database-lane-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lane-color); flex-shrink: 0; }
-.database-lane-count { color: #91a6b6; font-size: 11px; }
+.database-lane-count { color: #91a6b6; font-size: 12px; }
 .database-lane-add { margin-left: auto; width: 26px; height: 26px; }
 .database-lane-cards { display: flex; flex-direction: column; gap: 9px; padding: 0 4px 8px; }
 .database-card { overflow: hidden; border: 1px solid #b9d2e223; border-radius: 6px; background: #26323c70; box-shadow: 0 2px 5px #00000012; transition: border-color var(--motion-fast), opacity var(--motion-fast), box-shadow var(--motion-fast); }
@@ -81,9 +81,9 @@
 .database-card.is-dragging { opacity: .35; }
 .database-card-open { width: 100%; padding: 12px 12px 8px; border: 0; background: transparent; text-align: left; color: #d2e0eb; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .database-card-open:focus-visible { outline-offset: -3px; }
-.database-card-details { display: flex; flex-wrap: wrap; gap: 5px 9px; padding: 0 12px 9px; color: #9eb4c4; font-size: 11px; }
+.database-card-details { display: flex; flex-wrap: wrap; gap: 5px 9px; padding: 0 12px 9px; color: #9eb4c4; font-size: 12px; }
 .database-card-details span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.database-card-status { display: block; max-width: calc(100% - 24px); height: 26px; margin: 0 12px 11px; padding: 0 20px 0 6px; border: 1px solid #b9d2e21c; border-radius: 4px; color: var(--lane-color); background: #b9d2e205; font-size: 11px; }
+.database-card-status { display: block; max-width: calc(100% - 24px); height: 26px; margin: 0 12px 11px; padding: 0 20px 0 6px; border: 1px solid #b9d2e21c; border-radius: 4px; color: var(--lane-color); background: #b9d2e205; font-size: 12px; }
 .database-lane-empty { padding: 16px 8px; color: #8fa5b5; text-align: center; font-size: 12px; }
 .database-calendar-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 17px; }
 .database-calendar-nav h3 { font-size: 14px; }
@@ -94,18 +94,18 @@
 .database-calendar-scroll { overflow-x: auto; }
 .database-weekdays, .database-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 630px; }
 .database-weekdays { border-bottom: 1px solid #b9d2e21c; }
-.database-weekdays span { padding: 8px 11px; color: #91a8ba; font-size: 11px; }
+.database-weekdays span { padding: 8px 11px; color: #91a8ba; font-size: 12px; }
 .database-calendar-day { min-width: 0; min-height: 100px; padding: 5px; border-right: 1px solid #b9d2e214; border-bottom: 1px solid #b9d2e214; background: #b9d2e202; }
 .database-calendar-day:nth-child(7n) { border-right: 0; }
 .database-calendar-day:nth-last-child(-n+7) { border-bottom: 0; }
 .database-calendar-day.is-outside-month { background: #0000000c; }
 .database-day-header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 4px 3px; }
-.database-day-number { display: grid; place-items: center; width: 23px; height: 23px; font-size: 11px; color: #a4b8c7; }
+.database-day-number { display: grid; place-items: center; width: 23px; height: 23px; font-size: 12px; color: #a4b8c7; }
 .is-outside-month .database-day-number { color: #748b9d; }
 .is-today .database-day-number { color: #d8eaf4; background: #adcbd822; border-radius: 50%; box-shadow: inset 0 0 0 1px #adcbd846; }
 .database-day-add { width: 23px; height: 23px; padding: 5px; opacity: 0; }
 .database-calendar-day:hover .database-day-add, .database-day-add:focus-visible { opacity: 1; }
-.database-calendar-event { display: block; width: 100%; margin: 3px 0; padding: 5px 6px; border: 1px solid #adcbd817; border-radius: 4px; color: #c1d5e3; background: #adcbd80d; font-size: 11px; line-height: 1.45; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.database-calendar-event { display: block; width: 100%; margin: 3px 0; padding: 5px 6px; border: 1px solid #adcbd817; border-radius: 4px; color: #c1d5e3; background: #adcbd80d; font-size: 12px; line-height: 1.45; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .database-calendar-event:hover { color: #deedf6; border-color: #adcbd832; background: #adcbd81a; }
 .database-calendar-event:focus-visible { outline-offset: -1px; }
 .database-unscheduled { max-height: 180px; padding: 12px 17px 15px; overflow-y: auto; border-top: 1px solid #b9d2e21c; }
@@ -123,14 +123,14 @@
 .database-properties-button:hover, .database-properties-button[aria-expanded='true'], .database-properties-add:hover { background: var(--accent-dim); color: var(--accent); }
 .database-properties-panel { max-height: 300px; overflow-y: auto; margin: 12px 17px 16px; padding: 12px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--surface); }
 .database-properties-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); }
-.database-block .database-properties-hint { margin: 8px 0 12px; font-size: 11px; line-height: 1.6; color: var(--text-muted); }
+.database-block .database-properties-hint { margin: 8px 0 12px; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
 .database-property-row { display: flex; align-items: center; gap: 4px; padding: 4px 0; border-top: 1px solid var(--border); }
 .database-property-edit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 4px; padding: 7px; background: transparent; text-align: left; }
 .database-property-edit:hover { background: var(--surface-hover); }
 .database-property-edit > .icon { width: 13px; height: 13px; color: var(--text-muted); }
 .database-property-details { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .database-property-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-primary); }
-.database-property-type { font-size: 11px; color: var(--text-muted); }
+.database-property-type { font-size: 12px; color: var(--text-muted); }
 .database-property-move, .database-property-delete { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; padding: 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text-secondary); }
 .database-property-move .icon, .database-property-delete .icon { width: 14px; height: 14px; }
 .database-property-move.is-up .icon { transform: rotate(-90deg); }
@@ -182,11 +182,11 @@
 .database-column-name { min-width: 0; }
 .database-column-resize { position: absolute; right: -4px; top: 0; bottom: 0; width: 9px; z-index: 1; border: 0; padding: 0; background: transparent; cursor: col-resize; touch-action: none; }
 .database-column-resize:hover, .database-column-resize:focus-visible { background: var(--accent-dim); box-shadow: inset -2px 0 0 var(--accent); }
-.database-property-width { width: 59px; min-width: 0; height: 28px; padding: 3px 4px; border: 1px solid var(--glass-border); border-radius: 4px; color: var(--text-secondary); background: transparent; font-size: 11px; }
+.database-property-width { width: 59px; min-width: 0; height: 28px; padding: 3px 4px; border: 1px solid var(--glass-border); border-radius: 4px; color: var(--text-secondary); background: transparent; font-size: 12px; }
 /* Option colors apply to table values, record fields, and board lanes. */
 .database-select-value { color: var(--option-color); background: color-mix(in srgb, var(--option-color) 10%, var(--background)); border-radius: 5px; }
 .database-cell.database-select-value { margin: 5px 6px; width: calc(100% - 12px); height: 30px; padding: 0 7px; font-size: 12px; }
-.database-option-color { max-width: 92px; min-width: 0; height: 36px; padding: 0 3px; border: 1px solid var(--glass-border); border-radius: 4px; color: var(--option-color); background: var(--background); font-size: 11px; }
+.database-option-color { max-width: 92px; min-width: 0; height: 36px; padding: 0 3px; border: 1px solid var(--glass-border); border-radius: 4px; color: var(--option-color); background: var(--background); font-size: 12px; }
 .database-option-row { flex-wrap: wrap; }
 .database-option-row > .field-input { flex: 1; width: 80px; }
 .database-option-row .database-property-move, .database-option-row .database-property-delete { width: 24px; height: 28px; padding: 5px; }

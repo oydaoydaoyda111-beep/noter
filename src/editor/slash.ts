@@ -21,7 +21,7 @@ const commands = [
 export function createSlashMenu(root: HTMLElement, onSelect: (style: typeof commands[number]['style'], range: Range) => void, enabled: () => boolean) {
   const menu = el('div', 'slash-menu');
   const list = el('div', 'slash-options');
-  const caption = el('div', 'slash-caption', 'INSERT A BLOCK');
+  const caption = el('div', 'slash-caption', 'Insert a block');
   menu.append(caption, list, el('div', 'slash-footer', '↑ ↓ Navigate   ·   ↵ Insert   ·   Esc Close'));
   list.id = 'slash-options'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Insert a block');
   menu.hidden = true; document.body.append(menu);

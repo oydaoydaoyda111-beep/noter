@@ -92,7 +92,7 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
   selectSetting('documentWidth', 'Reading width', 'A little more space, or a closer focus.', [['720', 'Narrow (720 px)'], ['790', 'Balanced (790 px)'], ['850', 'Wide (850 px)']]);
   const preview = el('div', 'font-preview');
   const previewLine = store.activeNote?.markdown.split('\n').find(line => line.trim())?.replace(/^[#>]+\s*/, '').replace(/[`*_]/g, '');
-  preview.append(el('span', 'font-preview-label', 'LIVE TYPE PREVIEW'), el('h3', 'font-preview-title', store.activeNote?.name ?? 'A little room to think'), el('p', 'font-preview-body', previewLine ?? 'Make the page feel like your own.'));
+  preview.append(el('span', 'font-preview-label', 'Preview'), el('h3', 'font-preview-title', store.activeNote?.name ?? 'A little room to think'), el('p', 'font-preview-body', previewLine ?? 'Make the page feel like your own.'));
   section.append(preview);
   selectSetting('density', 'Interface spacing', 'Give the sidebar a little more room.', [['comfortable', 'Comfortable'], ['compact', 'Compact']]);
   selectSetting('accentColor', 'Accent color', 'Highlights, buttons, and selection.', [['blue', 'Soft blue'], ['green', 'Sage green'], ['purple', 'Lavender']]);

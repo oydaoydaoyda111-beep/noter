@@ -4,7 +4,7 @@ import { el, button, emptyState } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { nameEmoji } from '../ui/emoji';
 
-function highlight(text: string, query: string): DocumentFragment {
+export function highlight(text: string, query: string): DocumentFragment {
   const fragment = document.createDocumentFragment();
   const lower = text.toLowerCase();
   let start = 0;

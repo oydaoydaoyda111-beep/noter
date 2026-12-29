@@ -49,7 +49,7 @@ export function createTabs(container: HTMLElement, store: Store, open: (id: stri
         const dismiss = button(`Close ${note.name}`, 'tab-close'); dismiss.append(icon('close'));
         dismiss.onclick = () => void close(id); tab.append(control, dismiss); container.append(tab);
       }
-      if (!openTabs.length) container.append(el('span', 'tabs-empty', 'A little room to think'));
+      if (!openTabs.length) container.append(el('span', 'tabs-empty', 'No open notes'));
       previousIds = [...openTabs];
       if (hadFocus) container.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
       container.querySelector('.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
