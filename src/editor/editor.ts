@@ -514,7 +514,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     const element = range?.startContainer instanceof Element ? range.startContainer : range?.startContainer.parentElement;
     const existing = element?.closest('a');
     const result = await askDialog({
-      title: existing ? 'Edit link' : 'Add a link', submit: 'Save link',
+      title: existing ? 'Edit link' : 'Add a link', submit: 'Save link', focus: range?.toString() || existing ? 'url' : 'text',
       fields: [
         { name: 'text', label: 'Link text', value: range?.toString() || existing?.textContent || '', placeholder: 'Something worth visiting' },
         { name: 'url', label: 'URL', value: existing?.getAttribute('href') ?? 'https://', placeholder: 'https://example.com' },

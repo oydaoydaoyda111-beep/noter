@@ -7,6 +7,8 @@ interface DialogOptions {
   title: string;
   description?: string;
   fields?: { name: string; label: string; value?: string; placeholder?: string; type?: string; options?: { value: string; label: string }[] }[];
+  /** Name of the field to start in; the first one by default. */
+  focus?: string;
   submit: string;
   danger?: boolean;
   nameEmoji?: boolean;
@@ -83,7 +85,7 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     dialog.addEventListener('click', event => { if (event.target === dialog && (event.clientX < dialog.getBoundingClientRect().left || event.clientX > dialog.getBoundingClientRect().right || event.clientY < dialog.getBoundingClientRect().top || event.clientY > dialog.getBoundingClientRect().bottom)) void finish(); });
     dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
     dialog.showModal();
-    const firstInput = form.querySelector<HTMLInputElement | HTMLSelectElement>('input, select');
+    const firstInput = form.querySelector<HTMLInputElement | HTMLSelectElement>(options.focus ? `[name="${options.focus}"]` : 'input, select');
     if (firstInput) { firstInput.focus(); if (firstInput instanceof HTMLInputElement) firstInput.select(); } else cancel.focus();
   });
 }

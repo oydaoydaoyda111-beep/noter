@@ -262,15 +262,20 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
   function render() {
     body.replaceChildren();
     const header = el('div', 'finance-header');
-    const tools = el('div', 'finance-actions'); tools.append(action(finance ? 'Import workbook' : 'Import bank.xlsx', () => void chooseWorkbook()), action('Export Excel backup', () => void download())); tools.lastElementChild?.toggleAttribute('disabled', !finance || busy);
+    const tools = el('div', 'finance-actions'); tools.append(action(finance ? 'Import workbook' : 'Import bank.xlsx', () => void chooseWorkbook()), action('Export Excel backup', () => void download())); tools.lastElementChild?.toggleAttribute('disabled', !finance || busy); tools.firstElementChild?.toggleAttribute('disabled', busy || loadError);
     tools.append(action('Settings', openSettings));
     header.append(el('h1', '', 'Finance'), tools); body.append(header);
     if (!loaded) { body.append(el('p', '', 'Opening Finance…')); return; }
+    if (loadError) {
+      const problem = el('div', 'finance-welcome');
+      problem.append(el('h2', '', 'Finance could not be opened'), el('p', '', 'Noter could not read your Finance files, so nothing is shown or saved here. If Syncthing is still running, wait for it to finish, then try again.'), action('Try again', () => void open(), true));
+      body.append(problem); return;
+    }
     if (!finance) {
       const welcome = el('div', 'finance-welcome'); const symbol = el('span', 'finance-welcome-symbol'); symbol.append(icon('table')); welcome.append(symbol, el('h2', '', 'Bring your workbook into Noter'), el('p', '', 'Import bank.xlsx once. Your actions become transactions, account balances update automatically, and the other sheets stay in your Excel backups.'), action('Choose Excel workbook', () => void chooseWorkbook(), true), el('p', 'finance-local', 'Saved on this device. Export backups regularly.'));
       const start = el('form'), label = el('label', 'field-label', 'Or start without Excel: name your first account'), name = el('input', 'field-input');
-      name.name = 'account'; name.required = true; name.maxLength = 120; name.placeholder = 'Cash'; name.autocomplete = 'off'; name.disabled = busy || loadError; label.append(name);
-      const submit = el('button', 'button-secondary', 'Start with this account'); submit.type = 'submit'; submit.disabled = busy || loadError;
+      name.name = 'account'; name.required = true; name.maxLength = 120; name.placeholder = 'Cash'; name.autocomplete = 'off'; name.disabled = busy; label.append(name);
+      const submit = el('button', 'button-secondary', 'Start with this account'); submit.type = 'submit'; submit.disabled = busy;
       start.append(label, submit);
       start.onsubmit = event => {
         event.preventDefault();
@@ -427,6 +432,12 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     catch (error) { message(error instanceof Error ? error.message : 'Could not delete selected transactions.', true); }
   }
   render();
-  void loadFinance().then(value => { finance = value; loaded = true; render(); }).catch(error => { loaded = true; loadError = true; render(); message(`${error instanceof Error ? error.message : String(error)} Reload to try again.`, true); });
-  return { show() { root.hidden = false; render(); }, hide() { root.hidden = true; }, refresh() { render(); }, async reload() { if (busy) throw new Error('Wait for Finance to finish saving.'); finance = await loadFinance(); selected.clear(); loadError = false; render(); }, isBusy() { return busy; }, newEntry(kind: 'expense' | 'income' | 'transfer') { transactionDialog(kind); }, accounts() { return finance?.accounts.filter(account => !account.archived).map(account => account.name) ?? []; }, focusSearch() { root.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); } };
+  async function open() {
+    if (loadError) message('Opening Finance…');
+    try { finance = await loadFinance(); loadError = false; message(''); }
+    catch (error) { loadError = true; message(error instanceof Error ? error.message : String(error), true); }
+    loaded = true; render();
+  }
+  void open();
+  return { show() { root.hidden = false; render(); }, hide() { root.hidden = true; }, refresh() { render(); }, async reload() { if (busy) throw new Error('Wait for Finance to finish saving.'); finance = await loadFinance(); selected.clear(); if (loadError) message(''); loadError = false; render(); }, isBusy() { return busy; }, newEntry(kind: 'expense' | 'income' | 'transfer') { transactionDialog(kind); }, accounts() { return finance?.accounts.filter(account => !account.archived).map(account => account.name) ?? []; }, focusSearch() { root.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); } };
 }
