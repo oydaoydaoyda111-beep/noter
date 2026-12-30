@@ -60,6 +60,7 @@
 .editor .toggle-body { padding-left: 0; margin-left: 0; }
 .editor .toggle[data-open="false"] > .toggle-body { display: none; }
 .editor table.md-table { width: 100%; margin: 14px 0 22px; border-collapse: collapse; font-size: .95em; }
+.editor table.md-table.is-wide { display: block; overflow-x: auto; }
 .editor table.md-table th, .editor table.md-table td { min-width: 60px; padding: 7px 10px; border: 1px solid var(--border-strong); vertical-align: top; text-align: left; }
 .editor table.md-table th { color: var(--text-primary); background: var(--surface-faint); font-weight: 600; }
 .editor figure.md-image { margin: 16px 0 20px; user-select: none; }

@@ -116,7 +116,15 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
 
   function scheduleCodeHeaders() {
     if (codeFrame) return;
-    codeFrame = requestAnimationFrame(() => { codeFrame = 0; renderCodeHeaders(); });
+    codeFrame = requestAnimationFrame(() => { codeFrame = 0; fitTables(); renderCodeHeaders(); });
+  }
+
+  /** A table wider than the page scrolls on its own instead of moving the whole note sideways. */
+  function fitTables() {
+    for (const table of root.querySelectorAll<HTMLElement>('table.md-table')) {
+      const wide = table.classList.contains('is-wide') ? table.scrollWidth > table.clientWidth : table.offsetWidth > table.parentElement!.clientWidth;
+      table.classList.toggle('is-wide', wide);
+    }
   }
 
   function renderCodeHeaders() {
