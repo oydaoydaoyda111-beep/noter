@@ -65,7 +65,7 @@
   font-size: 14px;
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
-  font-synthesis: none;
+  font-synthesis: style;
 }
 
 /* The native window sets this preference: dark, light, or whatever the system uses. */

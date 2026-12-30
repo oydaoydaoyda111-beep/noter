@@ -79,7 +79,7 @@ export async function startApp(mount: HTMLElement) {
           <button id="empty-create" class="button-primary" type="button">Create a note</button>
           <section id="recent-notes" class="recent-notes" aria-label="Recently edited notes" hidden></section>
         </div>
-        <footer class="status-bar"><div id="document-stats"></div><div class="status-right"><span class="format-caption">Markdown</span><span class="status-separator"></span><span id="save-status" class="save-status" role="status" aria-live="polite"><span class="save-dot"></span><span id="save-label">Saved locally</span></span></div></footer>
+        <footer class="status-bar"><div id="document-stats"></div><div class="status-right"><span class="format-caption">Markdown</span><span class="status-separator"></span><span id="save-status" class="save-status" role="status" aria-live="polite"><span class="save-dot"></span><span id="save-label">Saved to folder</span></span></div></footer>
       </main>
     </div>
     <div id="notification" class="notification" role="status" aria-live="polite" hidden></div>
@@ -375,6 +375,7 @@ export async function startApp(mount: HTMLElement) {
     const selected = store.activeNote && selection?.anchorNode && editorRoot.contains(selection.anchorNode) && editorRoot.contains(selection.focusNode) ? selection.toString().replace(/\u200b/g, '').trim() : '';
     selectionCounted = !!selected;
     if (selected) { const count = selected.split(/\s+/).length; stats.textContent = `${count.toLocaleString()} of ${words.toLocaleString()} ${words === 1 ? 'word' : 'words'} selected`; return; }
+    if (store.activeNote && !text && editorRoot.querySelector('.database-block')) return;
     if (store.activeNote) stats.append(el('span', '', `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`), el('span', 'stats-dot', '·'), el('span', 'character-count', `${text.length.toLocaleString()} ${text.length === 1 ? 'character' : 'characters'}`));
     else stats.textContent = `${Object.values(store.workspace.nodes).filter(node => node.type === 'note').length} notes in your workspace`;
   }

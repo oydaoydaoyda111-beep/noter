@@ -118,7 +118,8 @@
 
 .database-toolbar { gap: 8px; }
 .database-properties-button, .database-properties-add { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--glass-border); border-radius: 5px; padding: 6px 9px; background: transparent; color: var(--text-secondary); font-size: 12px; }
-.database-properties-button { margin-left: auto; }
+.database-properties-button, .database-sort-clear { margin-left: auto; }
+.database-sort-clear:not([hidden]) + .database-properties-button { margin-left: 0; }
 .database-properties-button .icon, .database-properties-add .icon { width: 14px; height: 14px; }
 .database-properties-button:hover, .database-properties-button[aria-expanded='true'], .database-properties-add:hover { background: var(--accent-dim); color: var(--accent); }
 .database-properties-panel { max-height: 300px; overflow-y: auto; margin: 12px 17px 16px; padding: 12px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--surface); }
@@ -148,6 +149,9 @@
 /* Saved views and selection */
 .database-saved-views { display: flex; align-items: center; flex-shrink: 0; gap: 4px; }
 .database-saved-views select { max-width: 170px; }
+.database-saved-views .database-property-delete { width: 29px; height: 29px; color: var(--text-body); }
+.database-saved-views .database-property-delete .icon { width: 15px; height: 15px; }
+.database-saved-views .database-property-delete:hover { color: var(--danger); }
 .database-saved-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .database-saved-filters .database-property-picker { gap: 6px; }
 .database-saved-filters .database-property-picker select { max-width: 155px; }

@@ -66,7 +66,7 @@ export function createBudgetView(getFinance: () => Finance, commit: (next: Finan
     const add = action('Set budget', () => edit());
     controls.append(label, add); heading.append(el('h2', '', 'Budgets'), controls); root.append(heading);
     root.append(el('p', 'finance-local', 'Monthly category expenses across all accounts · income and transfers excluded'));
-    const status = el('p', 'finance-local', feedback); status.setAttribute('role', 'status'); root.append(status);
+    const status = el('p', 'finance-local', feedback); status.setAttribute('role', 'status'); root.append(status); feedback = '';
     try {
       const rows = budgetProgress(getFinance(), month);
       if (!rows.length) { const empty = el('p', 'finance-budget-empty', 'No budgets for this month. Set a category limit to track spending.'); empty.setAttribute('role', 'status'); root.append(empty); }

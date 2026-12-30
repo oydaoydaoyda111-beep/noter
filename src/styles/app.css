@@ -51,6 +51,7 @@ kbd { font-family: inherit; font-size: 12px; color: var(--text-muted); font-weig
 .tree-control .icon:first-child, .tree-spacer { width: 12px; height: 12px; flex-shrink: 0; }
 .tree-control .icon:first-child { transition: transform var(--motion-normal) var(--ease); color: var(--text-muted); }
 .tree-control[aria-expanded='true'] .icon:first-child { transform: rotate(90deg); }
+.tree-emoji { display: inline-block; width: 23px; }
 .tree-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .is-active .tree-control { color: var(--text-primary); }
 .is-active .tree-control .icon { color: var(--accent); }

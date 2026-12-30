@@ -74,7 +74,9 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
       if (!nameEmoji(node.name)) control.append(icon('note'));
       row.classList.toggle('is-active', store.workspace.activeNoteId === id);
     }
-    const label = el('span', 'tree-label', node.name);
+    const label = el('span', 'tree-label'), emoji = nameEmoji(node.name);
+    // The emoji takes an icon's width so every name starts at the same place.
+    if (emoji) label.append(el('span', 'tree-emoji', emoji), node.name.trimStart().slice(emoji.length)); else label.textContent = node.name;
     control.append(label);
     control.onclick = () => {
       if (node.type === 'folder') { selectedFolder = id; store.toggleFolder(id); }
@@ -155,7 +157,7 @@ export function createTree(container: HTMLElement, store: Store, actions: TreeAc
 
   return {
     render() {
-      const focusedId = (document.activeElement as HTMLElement)?.dataset.id;
+      const focusedId = container.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : undefined;
       if (store.workspace.rootIds.length) container.setAttribute('role', 'tree'); else container.removeAttribute('role');
       container.replaceChildren();
       store.workspace.rootIds.forEach(id => container.append(renderNode(id, 0)));
