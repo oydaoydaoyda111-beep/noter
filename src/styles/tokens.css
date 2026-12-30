@@ -166,6 +166,9 @@ progress::-webkit-progress-value { background: currentColor; border-radius: 3px;
   .settings-tab[aria-selected='true'], .quick-open-option[aria-selected='true'], .slash-option[aria-selected='true'], .database-view-tab[aria-pressed='true'],
   .workspace-sections button[aria-pressed='true'], .segment-option[aria-pressed='true'], .is-drop-target, .database-table tr.is-selected td { outline: 2px solid Highlight; outline-offset: -2px; }
   .field-input:focus, .search-field:focus-within { outline: 2px solid Highlight; }
+  /* These carry their meaning in a painted shape, which the theme would erase. */
+  progress { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
+  .font-control input, .save-dot, .database-lane-dot, .segment-option[data-setting^='accentColor-']::before, .finance-trend-bar, .finance-report-legend { forced-color-adjust: none; }
 }
 .icon { width: 18px; height: 18px; flex: 0 0 auto; }
 button { transition: background var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast), color var(--motion-fast), transform var(--motion-fast) var(--ease); }
