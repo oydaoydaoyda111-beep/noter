@@ -988,13 +988,17 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
   }
 
   /** Another app can hold the clipboard; a cut must not delete blocks that were never copied. */
-  async function copyUnits(units: HTMLElement[]): Promise<boolean> {
-    const markdown = unitsMarkdown(units);
-    try { await copyText(markdown); return true; }
+  const copyUnits = (units: HTMLElement[]) => copyOrTell(unitsMarkdown(units));
+  async function copyOrTell(text: string): Promise<boolean> {
+    try { await copyText(text); return true; }
     catch {
-      try { await navigator.clipboard.writeText(markdown); return true; }
+      try { await navigator.clipboard.writeText(text); return true; }
       catch { await askDialog({ title: 'Could not copy', description: 'Another app may be using the clipboard. Nothing was changed; please try again.', submit: 'OK', notice: true }); return false; }
     }
+  }
+  async function openLink(href: string) {
+    try { await openExternal(href); }
+    catch { await askDialog({ title: 'Could not open the link', description: href, submit: 'OK', notice: true }); }
   }
 
   const turnIntoStyles: [BlockStyle, string, IconName][] = [
@@ -1385,7 +1389,8 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     const chip = target.closest<HTMLElement>('.note-link'), noteTarget = chip?.dataset.target;
     const href = safeUrl(target.closest('a')?.getAttribute('href') ?? '');
     if (noteTarget && links) items.push({ label: 'Open linked note', icon: 'arrow', action: () => links.open(noteTarget, !!chip.dataset.markdown) });
-    if (href) items.push({ label: 'Open link', icon: 'arrow', action: () => void openExternal(href).catch(() => {}) }, { label: 'Copy link address', icon: 'link', action: () => void copyText(href).catch(() => {}) });
+    if (href && !href.startsWith('#')) items.push({ label: 'Open link', icon: 'arrow', action: () => void openLink(href) });
+    if (href) items.push({ label: 'Copy link address', icon: 'link', action: () => void copyOrTell(href) });
     const clipboard = (command: 'cut' | 'copy') => () => {
       if (blocks) { const chosen = [...units]; void copyUnits(chosen).then(copied => { if (copied && command === 'cut') deleteUnits(chosen); }); return; }
       restoreSelection(); document.execCommand(command);
@@ -1432,7 +1437,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     const link = (event.target as Element).closest('a');
     if (link) {
       event.preventDefault();
-      if (event.metaKey || event.ctrlKey) { const href = safeUrl(link.href); if (href) void openExternal(href).catch(() => {}); }
+      if (event.metaKey || event.ctrlKey) { const href = safeUrl(link.getAttribute('href') ?? ''); if (href && !href.startsWith('#')) void openLink(href); }
     }
   });
 
