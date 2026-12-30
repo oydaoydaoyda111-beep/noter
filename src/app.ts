@@ -371,6 +371,7 @@ export async function startApp(mount: HTMLElement) {
     const words = text ? text.split(/\s+/).length : 0;
     const stats = get('document-stats');
     stats.replaceChildren();
+    document.querySelector<HTMLElement>('.format-caption')!.hidden = !store.activeNote;
     const selection = getSelection();
     const selected = store.activeNote && selection?.anchorNode && editorRoot.contains(selection.anchorNode) && editorRoot.contains(selection.focusNode) ? selection.toString().replace(/\u200b/g, '').trim() : '';
     selectionCounted = !!selected;

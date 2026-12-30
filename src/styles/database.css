@@ -125,6 +125,7 @@
 .database-properties-panel { max-height: 300px; overflow-y: auto; margin: 12px 17px 16px; padding: 12px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--surface); }
 .database-properties-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); }
 .database-block .database-properties-hint { margin: 8px 0 12px; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+.database-property-row .database-type-badge { display: grid; place-items: center; flex-shrink: 0; width: 16px; }
 .database-property-row { display: flex; align-items: center; gap: 4px; padding: 4px 0; border-top: 1px solid var(--border); }
 .database-property-edit { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 4px; padding: 7px; background: transparent; text-align: left; }
 .database-property-edit:hover { background: var(--surface-hover); }

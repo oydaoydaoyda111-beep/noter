@@ -27,6 +27,7 @@
 .finance-manage { gap: 4px; margin: 0 0 24px -10px; }
 .finance-manage button { min-height: 36px; padding: 6px 12px; border-color: transparent; background: transparent; color: var(--text-secondary); font-size: 13px; }
 .finance-manage button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.finance-filters > [role='status']:empty { margin-left: -8px; }
 .finance-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .finance-filters > input { flex: 3 1 200px; }
 .finance-filters > select { flex: 1 1 130px; }

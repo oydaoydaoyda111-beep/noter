@@ -85,7 +85,8 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
     row(label, description, control);
   }
   const preview = el('div', 'font-preview');
-  const previewLine = store.activeNote?.markdown.split('\n').find(line => line.trim())?.replace(/^[#>]+\s*/, '').replace(/[`*_]/g, '');
+  const firstLine = store.activeNote?.markdown.split('\n').find(line => line.trim());
+  const previewLine = firstLine?.startsWith('```') ? undefined : firstLine?.replace(/^[#>]+\s*/, '').replace(/[`*_]/g, '');
   preview.append(el('p', 'font-preview-title', store.activeNote?.name ?? 'A little room to think'), el('p', 'font-preview-body', previewLine ?? 'Make the page feel like your own.'));
   group('Page'); section.append(preview);
   segmentSetting('fontStyle', 'Document font', 'Choose the character of your page.', [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']]);
