@@ -4,6 +4,8 @@
 .finance-panel { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 32px clamp(18px, 4vw, 48px); }
 .workspace:has(.finance-panel:not([hidden])) > .tab-bar, .workspace:has(.finance-panel:not([hidden])) > .status-bar { display: none; }
 .finance-body { container: finance / inline-size; }
+/* On a wide monitor a full-width row puts names too far from their amounts. */
+.finance-body, .finance-status { max-width: 1400px; margin-inline: auto; }
 .finance-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
 .finance-header h1 { font-size: 26px; font-weight: 600; letter-spacing: -.5px; margin: 0; }
 .finance-local { color: var(--text-muted); font-size: 12px; line-height: 1.7; }
