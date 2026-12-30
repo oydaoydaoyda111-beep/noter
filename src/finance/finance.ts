@@ -126,6 +126,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     if (!finance || busy) return;
     const source = finance;
     const returnFocus = document.activeElement as HTMLElement | null;
+    const returnRow = returnFocus?.closest<HTMLElement>('tr[data-transaction-id]')?.dataset.transactionId, returnLabel = returnFocus?.getAttribute('aria-label') ?? '';
     if (kind === 'transfer' && !existing && source.accounts.filter(item => !item.archived).length < 2) { message('Add or restore a second account to record a transfer.', true); return; }
     const linked = existing?.transferId ? source.transactions.find(row => row.transferId === existing.transferId && row.cents < 0) : undefined;
     const original = linked ?? existing;
@@ -223,7 +224,9 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     };
     dialog.append(form); document.body.append(dialog); dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); }); dialog.addEventListener('close', () => {
       dialog.remove(); onClose?.();
-      if (!onClose) (returnFocus?.isConnected ? returnFocus : root.querySelector<HTMLInputElement>('[aria-label="Search transactions"]'))?.focus();
+      // Saving redraws Finance, so the button that opened the dialog has to be found again.
+      const redrawn = () => root.querySelector<HTMLElement>(`${returnRow ? `tr[data-transaction-id="${CSS.escape(returnRow)}"] ` : ''}button[aria-label="${CSS.escape(returnLabel)}"]`) ?? root.querySelector<HTMLElement>('[aria-label="Search transactions"]');
+      if (!onClose) (returnFocus?.isConnected ? returnFocus : redrawn())?.focus();
     }, { once: true }); dialog.showModal(); amount.focus();
   }
   function editRecurring(rule: Recurring, done: () => void) {
@@ -253,7 +256,8 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
   }
   async function remove(row: Transaction) {
     const confirmed = await askDialog({ title: row.transferId ? 'Delete this transfer?' : 'Delete this transaction?', description: row.transferId ? 'Both account entries will be deleted and balances recalculated.' : 'The account balance will be recalculated.', submit: 'Delete', danger: true });
-    if (confirmed && finance) await commitRemoval(removeTransaction(finance, row.id));
+    const rows = () => [...root.querySelectorAll<HTMLElement>('tr[data-transaction-id]')], index = rows().findIndex(item => item.dataset.transactionId === row.id);
+    if (confirmed && finance && await commitRemoval(removeTransaction(finance, row.id))) (rows()[index] ?? rows().at(-1))?.querySelector<HTMLElement>('[aria-label="Delete"]')?.focus();
   }
   function render() {
     body.replaceChildren();
