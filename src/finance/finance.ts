@@ -44,9 +44,16 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     query = categoryFilter = ''; accountFilter = account; [from, until] = monthRange(month); page = 0; selected.clear(); render();
     root.querySelector('.finance-history')?.scrollIntoView({ block: 'start' }); root.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
   });
+  let messageTimer: ReturnType<typeof setTimeout> | undefined;
   function message(text: string, error = false) {
+    clearTimeout(messageTimer);
     status.textContent = text; status.classList.toggle('is-error', error); status.classList.toggle('has-undo', deleted.length > 0);
-    if (!deleted.length) return;
+    if (!deleted.length) {
+      // Good news leaves on its own; a problem stays until it is read.
+      if (text && !error && !text.endsWith('…')) messageTimer = setTimeout(() => message(''), 4000);
+      if (error && !loadError) status.append(action('Dismiss', () => message('')));
+      return;
+    }
     status.append(action('Undo delete', () => void undoRemoval()), action('Dismiss', () => { deleted = []; message(''); }));
     updateStatusActions();
   }

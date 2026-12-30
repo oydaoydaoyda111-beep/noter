@@ -76,7 +76,8 @@
 .finance-welcome form { max-width: 320px; margin: 28px auto 0; }
 .finance-welcome form button { margin-top: 12px; }
 .finance-status { font-size: 12px; color: var(--text-muted); }
-.finance-status.has-undo { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+/* The ledger is long, so a message at its end would never be seen. */
+.finance-status:not(:empty) { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
 .finance-status.is-error, .finance-error { color: var(--danger); }
 .finance-budgets { margin: 0 0 20px; padding: 16px 20px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--card-line); }
 .finance-budget-heading, .finance-budget-controls, .finance-budget-row, .finance-budget-actions, .finance-bulk-actions, .finance-bulk-toggle { display: flex; align-items: center; gap: 12px; }
