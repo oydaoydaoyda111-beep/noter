@@ -1,5 +1,5 @@
 import { readDocument, writeDocument } from '../desktop/platform';
-import { el, button, modifierKey } from '../ui/dom';
+import { el, button, modifierKey, problemText } from '../ui/dom';
 import { icon, type IconName } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { balances, money, saveTransaction, removeTransaction, type Finance, type Transaction } from './model';
@@ -81,7 +81,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       }
       finance = next; deleted = []; message('Saved on this device'); return true;
     }
-    catch (error) { message(error instanceof Error ? error.message : String(error), true); return false; }
+    catch (error) { message(problemText(error), true); return false; }
     finally { busy = false; render(); updateStatusActions(); }
   }
   const entries = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'entry' : 'entries'}`;
@@ -97,7 +97,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       if (!await commit(restoreTransactions(finance, deleted))) return;
       message(`Restored ${entries(finance.transactions.length - count)}`);
       root.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
-    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+    } catch (error) { message(problemText(error), true); }
   }
   async function chooseWorkbook() {
     if (busy || loadError) return;
@@ -117,7 +117,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       selected.clear(); deleted = [];
       query = accountFilter = categoryFilter = from = until = '';
       message(`Imported ${next.transactions.length.toLocaleString()} transactions and ${next.accounts.length} accounts. Saved on this device.`);
-    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+    } catch (error) { message(problemText(error), true); }
     finally { busy = false; render(); updateStatusActions(); }
   }
   async function download() {
@@ -126,7 +126,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     busy = true; render();
     try {
       if (await writeDocument(`bank-backup-${today()}.xlsx`, await exportWorkbook(finance))) message('Excel backup exported.');
-    } catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+    } catch (error) { message(problemText(error), true); }
     finally { busy = false; render(); updateStatusActions(); }
   }
   function transactionDialog(kind: 'expense' | 'income' | 'transfer', existing?: Transaction, duplicate = false, rule?: Recurring, onClose?: () => void) {
@@ -246,7 +246,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const heading = el('div', 'finance-budget-heading'), total = due.reduce((sum, item) => sum + item.dates.length, 0);
     const save = async (change: () => Finance, done: string) => {
       try { if (!await commit(change())) return; message(done); (root.querySelector<HTMLElement>('.finance-due button') ?? root.querySelector<HTMLElement>('.finance-entry button'))?.focus({ preventScroll: true }); }
-      catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+      catch (error) { message(problemText(error), true); }
     };
     heading.append(el('h2', '', 'Due now'));
     if (total > 1) heading.append(action(`Add all ${total}`, () => void save(() => addDue(finance!, due), `Added ${entries(total)}`)));
@@ -287,7 +287,7 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
       start.onsubmit = event => {
         event.preventDefault();
         try { void commit(updateAccount({ version: 1, accounts: [], transactions: [], categories: [], sourceName: 'Noter desktop', template: new Uint8Array() }, undefined, name.value, '')); }
-        catch (error) { message(error instanceof Error ? error.message : String(error), true); }
+        catch (error) { message(problemText(error), true); }
       };
       welcome.append(start); body.append(welcome); return;
     }
@@ -436,13 +436,13 @@ export function createFinance(root: HTMLElement, getSettings: () => Settings, op
     const count = transactionSelection(finance, ids).size;
     const confirmed = await askDialog({ title: `Delete ${count} selected ${count === 1 ? 'entry' : 'entries'}?`, description: 'Linked transfers include both account entries, even when one is outside the filter. All selected entries will be deleted and balances recalculated.', submit: 'Delete selected', danger: true });
     try { if (confirmed && finance && await commitRemoval(removeTransactions(finance, ids))) { selected.clear(); render(); root.querySelector<HTMLInputElement>('[aria-label="Search transactions"]')?.focus(); } }
-    catch (error) { message(error instanceof Error ? error.message : 'Could not delete selected transactions.', true); }
+    catch (error) { message(problemText(error), true); }
   }
   render();
   async function open() {
     if (loadError) message('Opening Finance…');
     try { finance = await loadFinance(); loadError = false; message(''); }
-    catch (error) { loadError = true; message(error instanceof Error ? error.message : String(error), true); }
+    catch (error) { loadError = true; message(problemText(error), true); }
     loaded = true; render();
   }
   void open();

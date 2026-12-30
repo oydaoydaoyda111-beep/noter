@@ -15,6 +15,11 @@ export function button(label: string, className = 'icon-button'): HTMLButtonElem
   return element;
 }
 
+/** What went wrong, without the code the app uses to recognise sync conflicts. */
+export function problemText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace('SYNC_CONFLICT: ', '');
+}
+
 export function emptyState(title: string, description: string): HTMLElement {
   const container = el('div', 'empty-state');
   container.append(el('p', 'empty-title', title), el('p', 'empty-description', description));

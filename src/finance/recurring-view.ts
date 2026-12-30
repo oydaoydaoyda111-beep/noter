@@ -1,4 +1,4 @@
-import { el, button } from '../ui/dom';
+import { el, button, problemText } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import type { Finance } from './model';
@@ -25,7 +25,7 @@ export function showRecurring(getFinance: () => Finance, commit: (next: Finance)
       const finance = getFinance();
       if (await commit({ ...finance, recurring: (finance.recurring ?? []).filter(item => item.id !== rule.id) })) status.textContent = '';
       else { status.textContent = 'Could not save. Please try again.'; status.setAttribute('role', 'alert'); }
-    } catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not save. Please try again.'; status.setAttribute('role', 'alert'); }
+    } catch (error) { status.textContent = problemText(error); status.setAttribute('role', 'alert'); }
     finally { busy = false; render(); close.disabled = false; close.focus(); }
   }
   function render() {

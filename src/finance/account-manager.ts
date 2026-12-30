@@ -1,5 +1,5 @@
 import { icon } from '../ui/icons';
-import { el, button } from '../ui/dom';
+import { el, button, problemText } from '../ui/dom';
 import { balances, type Finance } from './model';
 import { updateAccount, archiveAccount } from './accounts';
 
@@ -17,7 +17,7 @@ export function manageAccounts(getFinance: () => Finance, commit: (next: Finance
       const next = operation(getFinance()); saving = true; status.textContent = 'Saving…'; status.setAttribute('role', 'status'); render();
       if (!await commit(next)) throw new Error('Could not save accounts. Please try again.');
       done?.(); status.textContent = 'Saved on this device.'; status.classList.remove('finance-error'); status.setAttribute('role', 'status'); return true;
-    } catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not update account.'; status.classList.add('finance-error'); status.setAttribute('role', 'alert'); return false; }
+    } catch (error) { status.textContent = problemText(error); status.classList.add('finance-error'); status.setAttribute('role', 'alert'); return false; }
     finally { saving = false; render(); }
   }
   function edit(previous?: string) {

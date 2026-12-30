@@ -1,4 +1,4 @@
-import { el, button } from '../ui/dom';
+import { el, button, problemText } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { money, type Finance } from './model';
@@ -34,7 +34,7 @@ export function showPlannedExpenses(getFinance: () => Finance, format: (cents: n
     try {
       const loaded = await loadExpensePlans(); plans = loaded.plans; revision = loaded.revision; ready = true; needsReload = false;
       status.textContent = ''; status.setAttribute('role', 'status'); render();
-    } catch (error) { ready = false; status.textContent = String(error); status.setAttribute('role', 'alert'); render(); }
+    } catch (error) { ready = false; status.textContent = problemText(error); status.setAttribute('role', 'alert'); render(); }
     finally { setBusy(false); if (ready) focusName(); }
   }
   async function save(next: ExpensePlans): Promise<boolean> {
@@ -43,7 +43,7 @@ export function showPlannedExpenses(getFinance: () => Finance, format: (cents: n
     try {
       revision = await saveExpensePlans(next, revision); plans = next; status.textContent = ''; status.setAttribute('role', 'status'); return true;
     } catch (error) {
-      needsReload = true; status.textContent = `${String(error)} Your draft is kept. Use Reload plans before trying again.`; status.setAttribute('role', 'alert'); return false;
+      needsReload = true; status.textContent = `${problemText(error)} Your draft is kept. Use Reload plans before trying again.`; status.setAttribute('role', 'alert'); return false;
     } finally { setBusy(false); }
   }
   function render() {
@@ -105,7 +105,7 @@ export function showPlannedExpenses(getFinance: () => Finance, format: (cents: n
           }
           const expenses = editing ? plans.expenses.map(expense => expense.id === item.id ? item : expense) : [...plans.expenses, item];
           if (await save({ version: 1, expenses })) { resetDraft(); render(); focusName(); }
-        } catch (error) { status.textContent = error instanceof Error ? error.message : String(error); status.setAttribute('role', 'alert'); }
+        } catch (error) { status.textContent = problemText(error); status.setAttribute('role', 'alert'); }
       })();
     };
     return form;

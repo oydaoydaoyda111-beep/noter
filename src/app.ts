@@ -19,7 +19,7 @@ import { showMenu, type MenuItem } from './ui/menu';
 import { openShortcuts } from './ui/shortcuts';
 import { animateDocument } from './ui/motion';
 import { icon } from './ui/icons';
-import { el, modifierKey } from './ui/dom';
+import { el, modifierKey, problemText } from './ui/dom';
 import type { Note, WorkspaceNode } from './types';
 import type { NoteLinks } from './editor/links';
 import { createFinance } from './finance/finance';
@@ -142,7 +142,7 @@ export async function startApp(mount: HTMLElement) {
       return success;
     } catch (error) {
       unsaved = true; saveStatus.dataset.state = 'error'; get('save-label').textContent = 'Couldn’t save';
-      warning.replaceChildren(el('span', '', String(error)));
+      warning.replaceChildren(el('span', '', problemText(error)));
       const reload = el('button', 'button-secondary', 'Review synced changes'); reload.onclick = () => void reloadFiles(); warning.append(reload);
       warning.hidden = false;
       // A full disk or unplugged drive can recover; a conflict needs the user's choice.
@@ -594,7 +594,7 @@ export async function startApp(mount: HTMLElement) {
   }
   async function switchFolder() {
     commitTitle(); if (!await saveNow() || finance.isBusy()) { notify('Finish saving your changes before switching folders.'); return; }
-    try { await flushFiles(); if (await chooseFolder()) location.reload(); } catch (error) { notify(String(error)); }
+    try { await flushFiles(); if (await chooseFolder()) location.reload(); } catch (error) { notify(problemText(error)); }
   }
   async function reloadFiles(automatic = false) {
     if (polling || finance.isBusy()) return;
@@ -621,7 +621,7 @@ export async function startApp(mount: HTMLElement) {
       const notice = await missingFilesNotice(() => void reloadFiles());
       const shown = warning.hidden ? null : warning.querySelector<HTMLElement>('.missing-files');
       // Checks repeat every few seconds; the same list keeps its button and focus.
-      if (!notice) warning.textContent = String(error); else if (shown?.dataset.missing !== notice.dataset.missing) warning.replaceChildren(notice);
+      if (!notice) warning.textContent = problemText(error); else if (shown?.dataset.missing !== notice.dataset.missing) warning.replaceChildren(notice);
       warning.hidden = false;
     }
     finally { applyingDisk = false; keepEditorOnReload = false; polling = false; }
@@ -640,7 +640,7 @@ export async function startApp(mount: HTMLElement) {
       const problem = saved ? await flushFiles().then(() => '', String) : warning.querySelector('span')?.textContent || 'Your notes could not be saved.';
       if (problem && !await askDialog({ title: 'Close without saving?', description: `Your latest changes are not saved and will be lost. ${problem}`, submit: 'Close without saving', danger: true })) return;
       await currentWindow.destroy();
-    } catch (error) { notify(String(error)); }
+    } catch (error) { notify(problemText(error)); }
     finally { closing = false; }
   });
   await listen<string>('desktop-command', event => {

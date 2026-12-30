@@ -12,6 +12,8 @@ interface DialogOptions {
   submit: string;
   danger?: boolean;
   nameEmoji?: boolean;
+  /** Only tells something, so there is nothing to cancel. */
+  notice?: boolean;
 }
 
 export function askDialog(options: DialogOptions): Promise<Record<string, string> | null> {
@@ -62,7 +64,8 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     cancel.textContent = 'Cancel';
     const submit = el('button', options.danger ? 'button-danger' : 'button-primary', options.submit);
     submit.type = 'submit';
-    actions.append(cancel, submit);
+    if (!options.notice) actions.append(cancel);
+    actions.append(submit);
     form.append(actions);
     dialog.append(form);
     document.body.append(dialog);
@@ -86,6 +89,6 @@ export function askDialog(options: DialogOptions): Promise<Record<string, string
     dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
     dialog.showModal();
     const firstInput = form.querySelector<HTMLInputElement | HTMLSelectElement>(options.focus ? `[name="${options.focus}"]` : 'input, select');
-    if (firstInput) { firstInput.focus(); if (firstInput instanceof HTMLInputElement) firstInput.select(); } else cancel.focus();
+    if (firstInput) { firstInput.focus(); if (firstInput instanceof HTMLInputElement) firstInput.select(); } else (options.notice ? submit : cancel).focus();
   });
 }

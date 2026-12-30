@@ -1,7 +1,7 @@
 import { workspacePath, readTheme, saveTheme, type Theme } from '../desktop/platform';
 import type { Store } from '../state/workspace';
 import { demoWorkspace, emptyWorkspace } from '../state/demo';
-import { el, button } from '../ui/dom';
+import { el, button, problemText } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { animateOut } from '../ui/motion';
@@ -151,7 +151,7 @@ export function openSettings(store: Store, accounts: string[] = [], dataActions?
         if (dataBusy) return;
         dataBusy = true; dataControls.forEach(item => { item.disabled = true; });
         try { await callback(); result.textContent = ''; result.setAttribute('role', 'status'); }
-        catch (error) { result.textContent = String(error); result.setAttribute('role', 'alert'); }
+        catch (error) { result.textContent = problemText(error); result.setAttribute('role', 'alert'); }
         finally { dataBusy = false; dataControls.forEach(item => { item.disabled = false; }); }
       };
       dataControls.push(control);

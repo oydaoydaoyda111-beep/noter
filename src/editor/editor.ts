@@ -801,7 +801,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     const block = currentBlock(root) ?? root.lastElementChild as HTMLElement | null;
     let path: string | null;
     try { path = await saving; } catch (error) {
-      await askDialog({ title: 'Could not add the image', description: error instanceof Error ? error.message : String(error), submit: 'OK' });
+      await askDialog({ title: 'Could not add the image', description: error instanceof Error ? error.message : String(error), submit: 'OK', notice: true });
       return;
     }
     if (!path || !block || !root.contains(block)) return;
@@ -987,9 +987,14 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     return domToMarkdown(container);
   }
 
-  async function copyUnits(units: HTMLElement[]) {
-    try { await copyText(unitsMarkdown(units)); }
-    catch { await navigator.clipboard?.writeText(unitsMarkdown(units)).catch(() => {}); }
+  /** Another app can hold the clipboard; a cut must not delete blocks that were never copied. */
+  async function copyUnits(units: HTMLElement[]): Promise<boolean> {
+    const markdown = unitsMarkdown(units);
+    try { await copyText(markdown); return true; }
+    catch {
+      try { await navigator.clipboard.writeText(markdown); return true; }
+      catch { await askDialog({ title: 'Could not copy', description: 'Another app may be using the clipboard. Nothing was changed; please try again.', submit: 'OK', notice: true }); return false; }
+    }
   }
 
   const turnIntoStyles: [BlockStyle, string, IconName][] = [
@@ -1075,7 +1080,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     }
     if (mod && key === 'd') { duplicateUnits(units); return done(); }
     if (mod && key === 'c') { void copyUnits(units); return done(); }
-    if (mod && key === 'x') { const cut = [...units]; void copyUnits(cut).then(() => deleteUnits(cut)); return done(); }
+    if (mod && key === 'x') { const cut = [...units]; void copyUnits(cut).then(copied => { if (copied) deleteUnits(cut); }); return done(); }
     if (mod && key === '/') { showTurnInto(units, ...caretPoint()); return done(); }
     if (mod && (key === 'z' || key === 'y')) { selectBlocks([]); return false; }
     // Typing leaves block selection and continues at the end of the first block.
@@ -1382,7 +1387,7 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
     if (noteTarget && links) items.push({ label: 'Open linked note', icon: 'arrow', action: () => links.open(noteTarget, !!chip.dataset.markdown) });
     if (href) items.push({ label: 'Open link', icon: 'arrow', action: () => void openExternal(href).catch(() => {}) }, { label: 'Copy link address', icon: 'link', action: () => void copyText(href).catch(() => {}) });
     const clipboard = (command: 'cut' | 'copy') => () => {
-      if (blocks) { const chosen = [...units]; void copyUnits(chosen).then(() => { if (command === 'cut') deleteUnits(chosen); }); return; }
+      if (blocks) { const chosen = [...units]; void copyUnits(chosen).then(copied => { if (copied && command === 'cut') deleteUnits(chosen); }); return; }
       restoreSelection(); document.execCommand(command);
     };
     items.push(

@@ -1,4 +1,4 @@
-import { el, button } from '../ui/dom';
+import { el, button, problemText } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { askDialog } from '../ui/dialog';
 import { money, type Budget, type Finance } from './model';
@@ -90,7 +90,7 @@ export function createBudgetView(getFinance: () => Finance, commit: (next: Finan
           try {
             let next = getFinance(); for (const budget of missing) next = saveBudget(next, { ...budget, month });
             feedback = await commit(next) ? 'Copied previous month’s budgets.' : 'Could not copy budgets. Try again.';
-          } catch (error) { feedback = error instanceof Error ? error.message : 'Could not copy budgets.'; }
+          } catch (error) { feedback = problemText(error); }
           finally { busy = false; refresh(false); root.querySelector<HTMLButtonElement>('[aria-label="Set budget"]')?.focus(); }
         })();
       }));
