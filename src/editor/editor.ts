@@ -993,8 +993,8 @@ export function createEditor(root: HTMLElement, toolbar: HTMLElement, onChange: 
   }
 
   const turnIntoStyles: [BlockStyle, string, IconName][] = [
-    ['p', 'Text', 'note'], ['h1', 'Heading 1', 'bold'], ['h2', 'Heading 2', 'bold'], ['h3', 'Heading 3', 'bold'],
-    ['ul', 'Bullet list', 'more'], ['ol', 'Numbered list', 'more'], ['task', 'Task list', 'check'],
+    ['p', 'Text', 'note'], ['h1', 'Heading 1', 'heading1'], ['h2', 'Heading 2', 'heading2'], ['h3', 'Heading 3', 'heading3'],
+    ['ul', 'Bullet list', 'bulletList'], ['ol', 'Numbered list', 'numberedList'], ['task', 'Task list', 'check'],
     ['blockquote', 'Quote', 'quote'], ['toggle', 'Toggle', 'chevron'], ['pre', 'Code block', 'code'],
   ];
 

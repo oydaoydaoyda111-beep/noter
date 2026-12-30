@@ -303,6 +303,9 @@ select:is(.field-input, .setting-select, .block-select, .database-condition-valu
 .desktop-setup-card p { line-height: 1.7; margin-bottom: 20px; }
 .desktop-setup-card button { margin-right: 10px; }
 .storage-warning button { margin-left: 12px; }
+.storage-warning .missing-files button { margin-left: 0; }
+.storage-warning .missing-files > p { margin: 0 0 8px; }
+.storage-warning .missing-files > p:empty { display: none; }
 .missing-files ul { margin: 8px 0; padding-left: 20px; overflow-wrap: anywhere; }
 /* The scope only matters while searching, so it takes its row together with the results. */
 .search-field:has(input:not(:placeholder-shown)) + .search-filters { display: flex; }
